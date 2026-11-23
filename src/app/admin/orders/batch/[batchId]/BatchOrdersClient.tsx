@@ -125,11 +125,13 @@ export function BatchOrdersClient({
       }
     }
 
+    const rawTotal = form.get("totalAmount")
     const data: any = {
       customerName: form.get("customerName") as string,
       customerPhone: form.get("customerPhone") as string,
       accountNumber: form.get("accountNumber") as string,
       quantity: Number(form.get("quantity") || 1),
+      ...(rawTotal !== null && rawTotal !== "" && { totalAmount: Number(rawTotal) }),
       deliveryAddress: form.get("deliveryAddress") as string,
       ...(normOptions.length > 0 && {
         selectedOptions: Object.keys(editedOptions).length > 0 ? editedOptions : undefined
@@ -769,6 +771,10 @@ export function BatchOrdersClient({
                   <label className="text-sm font-medium">Тоо ширхэг</label>
                   <Input name="quantity" type="number" required min="1" defaultValue={editingOrder.quantity} />
                 </div>
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Захиалгын нийт дүн (₮)</label>
+                <Input name="totalAmount" type="number" step="any" required defaultValue={Number(editingOrder.totalAmount || 0)} />
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Хүргэлтийн хаяг</label>

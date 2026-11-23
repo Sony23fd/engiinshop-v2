@@ -876,6 +876,7 @@ export async function addOrderToBatch(batchId: string, data: {
   deliveryAddress?: string
   statusId?: string
   cargoFee?: number
+  totalAmount?: number
   selectedOptions?: any
 }) {
   try {
@@ -899,8 +900,10 @@ export async function addOrderToBatch(batchId: string, data: {
 
       const defaultStatus = await tx.orderStatusType.findFirst();
       const statusId = data.statusId || defaultStatus?.id;
-      const unitPrice = Number(batch.price || 0);
-      const totalAmount = unitPrice * Number(data.quantity || 1);
+      const batchPrice = Number(batch.price || 0);
+      const prodPrice = Number(batch.product?.price || 0);
+      const unitPrice = batchPrice > 0 ? batchPrice : prodPrice;
+      const totalAmount = data.totalAmount !== undefined ? Number(data.totalAmount) : (unitPrice * Number(data.quantity || 1));
 
       // @ts-ignore
       const order = await tx.order.create({
@@ -1230,6 +1233,20 @@ export async function updateOrderDetails(orderId: string, data: any) {
         }
       }
 
+      let nextTotal = data.totalAmount !== undefined ? Number(data.totalAmount) : undefined
+      if (nextTotal === undefined && data.quantity !== undefined && data.quantity !== oldOrder.quantity) {
+        const batch = await tx.batch.findUnique({
+          where: { id: oldOrder.batchId },
+          include: { product: true }
+        })
+        const bp = Number(batch?.price || 0)
+        const pp = Number(batch?.product?.price || 0)
+        const unit = bp > 0 ? bp : pp
+        if (unit > 0) {
+          nextTotal = unit * data.quantity
+        }
+      }
+
       return await tx.order.update({
         where: { id: orderId },
         data: {
@@ -1237,7 +1254,7 @@ export async function updateOrderDetails(orderId: string, data: any) {
           customerPhone: data.customerPhone,
           deliveryAddress: data.deliveryAddress,
           quantity: data.quantity,
-          totalAmount: data.totalAmount,
+          ...(nextTotal !== undefined && { totalAmount: nextTotal }),
           accountNumber: data.accountNumber,
           cargoFee: data.cargoFee,
           ...(data.selectedOptions !== undefined && { selectedOptions: data.selectedOptions })

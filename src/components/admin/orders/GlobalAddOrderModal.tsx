@@ -488,7 +488,7 @@ export function GlobalAddOrderModal({
                           <Input
                             type="number"
                             min="0"
-                            step="1000"
+                            step="any"
                             value={item.customPrice || ""}
                             onChange={(e) =>
                               updateItem(item.id, { customPrice: Math.max(0, Number(e.target.value)) })
@@ -607,7 +607,7 @@ export function GlobalAddOrderModal({
                             <input
                               type="number"
                               min="0"
-                              step="1000"
+                              step="any"
                               value={item.unitPrice}
                               onChange={(e) =>
                                 updateItem(item.id, { unitPrice: Math.max(0, Number(e.target.value)) })
