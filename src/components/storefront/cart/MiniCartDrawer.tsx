@@ -4,14 +4,17 @@ import { useState, useEffect } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { useCart } from "@/context/CartContext"
-import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, Sparkles, Plane, Package } from "lucide-react"
+import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, Sparkles, Plane, Package, AlertTriangle, RefreshCw } from "lucide-react"
 
 export function MiniCartDrawer() {
   const [isOpen, setIsOpen] = useState(false)
-  const { items, removeItem, updateQty, totalCount, totalPrice } = useCart()
+  const { items, notices, syncing, removeItem, removeUnavailableItems, updateQty, dismissNotices, refreshCartPrices, totalCount, totalPrice } = useCart()
 
   useEffect(() => {
-    const handleOpen = () => setIsOpen(true)
+    const handleOpen = () => {
+      setIsOpen(true)
+      refreshCartPrices()
+    }
     const handleClose = () => setIsOpen(false)
 
     window.addEventListener("open-cart-drawer", handleOpen)
@@ -21,7 +24,7 @@ export function MiniCartDrawer() {
       window.removeEventListener("open-cart-drawer", handleOpen)
       window.removeEventListener("close-cart-drawer", handleClose)
     }
-  }, [])
+  }, [refreshCartPrices])
 
   // Close on Escape key
   useEffect(() => {
@@ -65,7 +68,10 @@ export function MiniCartDrawer() {
               <ShoppingBag className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">Таны сагс</h3>
+              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+                Таны сагс
+                {syncing && <RefreshCw className="w-3.5 h-3.5 text-indigo-500 animate-spin" />}
+              </h3>
               <p className="text-[11px] text-slate-500 font-medium">Нийт {totalCount} бараа</p>
             </div>
           </div>
@@ -77,6 +83,44 @@ export function MiniCartDrawer() {
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Price Change & Stock Notice Banner */}
+        {notices.length > 0 && (
+          <div className="mx-5 mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Сагсны мэдээлэл шинэчлэгдлээ</span>
+              </div>
+              <button
+                type="button"
+                onClick={dismissNotices}
+                className="text-amber-600 hover:text-amber-900 text-[10px] font-semibold"
+              >
+                Хаах
+              </button>
+            </div>
+            <ul className="space-y-1 text-[11px] text-amber-800 pl-5 list-disc">
+              {notices.map((n, i) => (
+                <li key={`${n.itemKey}-${i}`}>
+                  <span className="font-semibold">{n.name}:</span>{" "}
+                  {n.kind === "price_changed"
+                    ? `Үнэ ₮${(n.oldPrice || 0).toLocaleString()} → ₮${(n.newPrice || 0).toLocaleString()} болсон`
+                    : n.reason || "Захиалах боломжгүй"}
+                </li>
+              ))}
+            </ul>
+            {items.some(i => i.isUnavailable) && (
+              <button
+                type="button"
+                onClick={removeUnavailableItems}
+                className="text-[11px] font-bold text-rose-600 hover:text-rose-800 underline mt-1"
+              >
+                Боломжгүй бараануудыг сагснаас хасах
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Content */}
         {items.length === 0 ? (
@@ -140,6 +184,11 @@ export function MiniCartDrawer() {
 
                     {/* Badges / options */}
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      {item.isUnavailable && (
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                          ⚠️ {item.unavailableReason || "Боломжгүй"}
+                        </span>
+                      )}
                       {item.isFreeCargo && (
                         <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                           ✨ Каргогүй

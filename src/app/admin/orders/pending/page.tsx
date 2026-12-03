@@ -1,6 +1,6 @@
-import { getPendingOrders } from "@/app/actions/settings-actions"
+import { getPendingOrders, getShopSettings } from "@/app/actions/settings-actions"
 import { GroupPendingActions } from "./GroupPendingActions"
-import { Clock, Package, Truck, User, Tag } from "lucide-react"
+import { Clock, Package, Truck, User, Tag, AlertTriangle } from "lucide-react"
 import { ListSearchFilter } from "@/components/admin/ListSearchFilter"
 import { formatSelectedOptions } from "@/lib/variant-utils"
 import { GlobalAddOrderModal } from "@/components/admin/orders/GlobalAddOrderModal"
@@ -17,7 +17,11 @@ export default async function PendingOrdersPage({
   const page = resolvedParams.page ? parseInt(resolvedParams.page, 10) : 1;
   const itemsPerPage = 50;
 
-  const { orders } = await getPendingOrders()
+  const [{ orders }, settings] = await Promise.all([
+    getPendingOrders(),
+    getShopSettings()
+  ])
+  const globalDeliveryFee = Number(settings.delivery_fee || 0)
 
   let filteredOrders = orders || []
   if (q) {
@@ -73,6 +77,12 @@ export default async function PendingOrdersPage({
             const totalAmount = groupOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0)
             const wantsDelivery = groupOrders.some((o: any) => o.wantsDelivery)
             const deliveryAddress = groupOrders.find((o: any) => o.deliveryAddress)?.deliveryAddress
+            const hasPreOrder = groupOrders.some((o: any) => o.batch?.isPreOrder)
+            const groupMaxBatchFee = Math.max(0, ...groupOrders.map((o: any) => Number(o.batch?.deliveryFee || 0)))
+            const expectedGroupDelivFee = (wantsDelivery && !hasPreOrder)
+              ? (groupMaxBatchFee > 0 ? groupMaxBatchFee : globalDeliveryFee)
+              : 0
+            let deliveryFeeAccounted = false
 
             return (
               <div key={first.transactionRef || first.id}
@@ -113,13 +123,35 @@ export default async function PendingOrdersPage({
 
                 {/* Orders list */}
                 <div className="divide-y">
-                  {groupOrders.map((order: any) => (
-                    <div key={order.id} className="px-5 py-4">
+                  {groupOrders.map((order: any) => {
+                    const bp = Number(order.batch?.price ?? 0)
+                    const pp = Number(order.batch?.product?.price ?? 0)
+                    const currentUnitPrice = bp > 0 ? bp : pp
+                    const expectedBase = currentUnitPrice * Number(order.quantity || 1)
+                    const paidTotal = Number(order.totalAmount || 0)
+
+                    let hasPriceMismatch = false
+                    if (currentUnitPrice > 0 && Math.abs(paidTotal - expectedBase) > 1) {
+                      if (!deliveryFeeAccounted && expectedGroupDelivFee > 0 && Math.abs(paidTotal - (expectedBase + expectedGroupDelivFee)) <= 1) {
+                        deliveryFeeAccounted = true
+                      } else {
+                        hasPriceMismatch = true
+                      }
+                    }
+
+                    return (
+                    <div key={order.id} className={`px-5 py-4 ${hasPriceMismatch ? "bg-rose-50/40" : ""}`}>
                       <div className="flex items-start gap-3 flex-wrap">
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <div className="flex items-center gap-3 flex-wrap">
                             <span className="font-semibold text-slate-800">{order.batch?.product?.name}</span>
                             <span className="text-slate-400 text-sm">#{order.orderNumber}</span>
+                            {hasPriceMismatch && (
+                              <span className="text-[11px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md border border-rose-200 font-bold inline-flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                Үнийн зөрүү: ₮{paidTotal.toLocaleString()} (Одоо: ₮{expectedBase.toLocaleString()})
+                              </span>
+                            )}
                             {order.selectedOptions && Object.keys(order.selectedOptions).length > 0 && (
                               <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md border border-indigo-200 font-bold flex items-center gap-1">
                                 <Tag className="w-2.5 h-2.5" />
@@ -161,7 +193,7 @@ export default async function PendingOrdersPage({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  )})}
                 </div>
 
                 {/* Delivery address (shared) */}

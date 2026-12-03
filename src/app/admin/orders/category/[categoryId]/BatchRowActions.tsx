@@ -100,7 +100,7 @@ export function BatchRowActions({ batch, categoryId, role, allCategories }: { ba
           <SheetHeader>
             <SheetTitle>Захиалга засах (#{batch.batchNumber})</SheetTitle>
           </SheetHeader>
-          <form action={handleUpdate} className="space-y-4 mt-6 text-left">
+          <form key={`${batch.id}-${batch.updatedAt || ""}-${isEditOpen}`} action={handleUpdate} className="space-y-4 mt-6 text-left">
             <input type="hidden" name="categoryId" value={categoryId} />
 
             <div className="space-y-2">
@@ -132,7 +132,19 @@ export function BatchRowActions({ batch, categoryId, role, allCategories }: { ba
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label htmlFor={`edit-price-${batch.id}`} className="text-sm font-medium block">Барааны үнэ (₮)</label>
-                <Input id={`edit-price-${batch.id}`} name="price" type="number" required defaultValue={Number(batch.price || 0)} />
+                <Input
+                  id={`edit-price-${batch.id}`}
+                  name="price"
+                  type="number"
+                  step="any"
+                  min="0"
+                  required
+                  defaultValue={(() => {
+                    const bp = Number(batch.price || 0)
+                    const pp = Number(batch.product?.price || 0)
+                    return bp > 0 ? bp : pp
+                  })()}
+                />
               </div>
               <div className="space-y-2">
                 <label htmlFor={`edit-weight-${batch.id}`} className="text-sm font-medium block">Жин (кг)</label>

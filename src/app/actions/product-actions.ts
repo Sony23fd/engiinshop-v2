@@ -505,6 +505,11 @@ export async function updateProduct(data: {
   videoUrl?: string
 }) {
   try {
+    const prevBatch = await db.batch.findUnique({
+      where: { id: data.batchId },
+      include: { product: true }
+    })
+
     // 1. Update the Product entity
     await db.product.update({
       where: { id: data.productId },
@@ -555,12 +560,98 @@ export async function updateProduct(data: {
       data: batchUpdateData
     })
 
+    // Audit log price/product edits
+    const prevBatchPrice = Number(prevBatch?.price ?? 0)
+    const prevProdPrice = Number(prevBatch?.product?.price ?? 0)
+    const oldPrice = prevBatchPrice > 0 ? prevBatchPrice : prevProdPrice
+    const newPrice = Number(data.price || 0)
+    const changeParts: string[] = []
+    if (oldPrice !== newPrice) {
+      changeParts.push(`Үнэ: ₮${oldPrice.toLocaleString()} → ₮${newPrice.toLocaleString()}`)
+    }
+    if (prevBatch?.product?.name && prevBatch.product.name !== data.name) {
+      changeParts.push(`Нэр: '${prevBatch.product.name}' → '${data.name}'`)
+    }
+    if (prevBatch && prevBatch.remainingQuantity !== finalRemainingQty) {
+      changeParts.push(`Үлдэгдэл: ${prevBatch.remainingQuantity} → ${finalRemainingQty}`)
+    }
+
+    await logAdminActivity({
+      action: oldPrice !== newPrice ? "БАРААНЫ_ҮНЭ_ШИНЭЧИЛСЭН" : "БАРАА_ШИНЭЧИЛСЭН",
+      type: "PRODUCT",
+      target: data.name || `Багц #${prevBatch?.batchNumber || data.batchId}`,
+      detail: changeParts.length > 0
+        ? changeParts.join(" | ")
+        : `Багц #${prevBatch?.batchNumber || data.batchId} мэдээллийг хадгалав (Үнэ: ₮${newPrice.toLocaleString()})`,
+      targetUrl: "/admin/products",
+    })
+
     revalidatePath("/admin/products")
-    revalidatePath("/")
+    revalidatePath("/shop")
+    revalidatePath(`/product/${data.batchId}`)
+    revalidatePath("/cart")
+    revalidatePath("/", "layout")
     return { success: true }
   } catch (error) {
     console.error("Failed to update product:", error)
     return { success: false, error: "Failed to update product" }
+  }
+}
+
+export async function syncCartItems(batchIds: string[]) {
+  try {
+    const cleanIds = Array.from(new Set((batchIds || []).filter(Boolean)))
+    if (cleanIds.length === 0) {
+      return { success: true, items: [] }
+    }
+
+    const batches = await db.batch.findMany({
+      where: { id: { in: cleanIds } },
+      include: { product: true }
+    })
+
+    const now = new Date()
+    const items = batches.map(b => {
+      const bp = Number(b.price ?? 0)
+      const pp = Number(b.product?.price ?? 0)
+      const unitPrice = bp > 0 ? bp : pp
+
+      let isAvailable = true
+      let unavailableReason: string | undefined
+
+      if (b.status === BatchStatus.CLOSED || b.status === BatchStatus.SHIPPED || b.status === BatchStatus.ARRIVED) {
+        isAvailable = false
+        unavailableReason = "Захиалга хаагдсан"
+      } else if (!b.isAvailableForSale) {
+        isAvailable = false
+        unavailableReason = "Худалдаанаас хаагдсан"
+      } else if (b.closingDate && now > new Date(b.closingDate)) {
+        isAvailable = false
+        unavailableReason = "Захиалгын хугацаа дууссан"
+      }
+
+      return {
+        batchId: b.id,
+        name: b.product?.name || "Бараа",
+        unitPrice,
+        deliveryFee: Number(b.deliveryFee || 0),
+        isPreOrder: Boolean(b.isPreOrder),
+        isFreeCargo: Boolean(b.isFreeCargo || b.product?.isFreeCargo),
+        imageUrl: b.product?.imageUrl || null,
+        isAvailable,
+        unavailableReason,
+        remainingQuantity: b.remainingQuantity,
+        variantStock: (b.variantStock && typeof b.variantStock === "object")
+          ? JSON.parse(JSON.stringify(b.variantStock))
+          : null,
+        options: b.product?.options ? JSON.parse(JSON.stringify(b.product.options)) : null,
+      }
+    })
+
+    return { success: true, items }
+  } catch (error: any) {
+    console.error("Failed to sync cart items:", error)
+    return { success: false, error: error.message || "Сагс шинэчлэхэд алдаа гарлаа", items: [] }
   }
 }
 

@@ -3,6 +3,7 @@
 import { db } from "@/lib/db"
 import { revalidatePath } from "next/cache"
 import { BatchStatus } from "@prisma/client"
+import { logAdminActivity } from "@/lib/activity-logger"
 
 export async function getBatches() {
   try {
@@ -155,6 +156,34 @@ export async function updateBatch(id: string, data: {
       data: updateData
     })
 
+    const bp = Number(batch.price ?? 0)
+    const pp = Number(batch.product?.price ?? 0)
+    const oldPrice = bp > 0 ? bp : pp
+    const newPrice = data.price !== undefined ? Number(data.price) : oldPrice
+    const changes: string[] = []
+    if (data.price !== undefined && oldPrice !== newPrice) {
+      changes.push(`Үнэ: ₮${oldPrice.toLocaleString()} → ₮${newPrice.toLocaleString()}`)
+    }
+    if (data.name !== undefined && batch.product?.name !== data.name) {
+      changes.push(`Нэр: '${batch.product?.name}' → '${data.name}'`)
+    }
+    if (data.remainingQuantity !== undefined && batch.remainingQuantity !== data.remainingQuantity) {
+      changes.push(`Үлдэгдэл: ${batch.remainingQuantity} → ${data.remainingQuantity}`)
+    }
+
+    await logAdminActivity({
+      action: oldPrice !== newPrice ? "БАРААНЫ_ҮНЭ_ШИНЭЧИЛСЭН" : "БАГЦ_ШИНЭЧИЛСЭН",
+      type: "PRODUCT",
+      target: data.name || batch.product?.name || `Багц #${batch.batchNumber}`,
+      detail: changes.length > 0 ? changes.join(" | ") : `Багц #${batch.batchNumber} шинэчлэгдлээ`,
+      targetUrl: `/admin/orders/category/${data.categoryId || batch.categoryId}`,
+    })
+
+    revalidatePath("/admin/products")
+    revalidatePath("/admin/orders")
+    revalidatePath("/shop")
+    revalidatePath(`/product/${id}`)
+    revalidatePath("/cart")
     revalidatePath("/", "layout")
     return { success: true, batch: JSON.parse(JSON.stringify(updatedBatch)) }
   } catch (error) {

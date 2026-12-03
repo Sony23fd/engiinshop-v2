@@ -714,6 +714,12 @@ export async function getOrdersByAccount(searchQuery: string) {
   }
 }
 
+function resolveAuthoritativeUnitPrice(batch: { price?: any; product?: { price?: any } | null }): number {
+  const bp = Number(batch.price ?? 0)
+  const pp = Number(batch.product?.price ?? 0)
+  return bp > 0 ? bp : pp
+}
+
 export async function createOrder(data: {
   customerName: string
   phoneNumber: string
@@ -722,13 +728,19 @@ export async function createOrder(data: {
   deliveryInstructions?: string
   deliveryDate?: string
   quantity: number
-  totalAmount: number
+  totalAmount?: number
+  expectedUnitPrice?: number
   batchId: string
   wantsDelivery?: boolean
   transactionRef?: string  // shared ref for multi-item cart checkout
   selectedOptions?: any
 }) {
   try {
+    const qty = Math.max(1, Math.floor(Number(data.quantity || 1)))
+    const { getShopSettings } = await import("./settings-actions")
+    const settings = await getShopSettings()
+    const globalDeliveryFee = Number(settings.delivery_fee || 0)
+
     const result = await db.$transaction(async (tx) => {
       // 1. Get batch current state
       const batch = await tx.batch.findUnique({
@@ -755,26 +767,44 @@ export async function createOrder(data: {
         throw new Error(`'${batch.product?.name || "Энэ бараа"}'-ны захиалгын хугацаа дууссан байна.`);
       }
 
-      // Check 4: Stock check for ready stock items (not pre-orders)
+      // Check 4: Authoritative DB unit price verification & calculation
+      const dbUnitPrice = resolveAuthoritativeUnitPrice(batch)
+      if (
+        data.expectedUnitPrice !== undefined &&
+        Math.abs(Number(data.expectedUnitPrice) - dbUnitPrice) > 0.01
+      ) {
+        throw new Error(
+          `PRICE_CHANGED::'${batch.product?.name || "Бараа"}' барааны үнэ шинэчлэгдсэн байна (₮${Number(data.expectedUnitPrice).toLocaleString()} → ₮${dbUnitPrice.toLocaleString()}). Хуудсаа шинэчилж шалгаад дахин захиална уу.`
+        )
+      }
+
+      // Check 5: Stock check for ready stock items (not pre-orders)
       if (!batch.isPreOrder) {
         if (batch.variantStock && typeof batch.variantStock === 'object') {
           const variantStock = batch.variantStock as Record<string, number>;
           const variantKey = getVariantKey((batch.product as any)?.options, data.selectedOptions);
           if (variantKey && variantStock[variantKey] !== undefined) {
-            if (variantStock[variantKey] < data.quantity) {
+            if (variantStock[variantKey] < qty) {
               throw new Error(`'${batch.product?.name || "Бараа"}' сонгосон хувилбарын үлдэгдэл хүрэлцэхгүй байна (${variantStock[variantKey]} ш үлдсэн).`);
             }
-          } else if (batch.remainingQuantity < data.quantity) {
+          } else if (batch.remainingQuantity < qty) {
             throw new Error(`'${batch.product?.name || "Бараа"}' үлдэгдэл хүрэлцэхгүй байна (${batch.remainingQuantity} ш үлдсэн).`);
           }
         } else {
-          if (batch.remainingQuantity < data.quantity) {
+          if (batch.remainingQuantity < qty) {
             throw new Error(`'${batch.product?.name || "Бараа"}' үлдэгдэл хүрэлцэхгүй байна (${batch.remainingQuantity} ш үлдсэн).`);
           }
         }
       }
 
-      // 2. Create the order
+      const effectiveWantsDelivery = batch.isPreOrder ? false : Boolean(data.wantsDelivery)
+      const batchFee = Number((batch as any).deliveryFee || 0)
+      const authoritativeDeliveryFee = effectiveWantsDelivery
+        ? (batchFee > 0 ? batchFee : globalDeliveryFee)
+        : 0
+      const authoritativeTotal = dbUnitPrice * qty + authoritativeDeliveryFee
+
+      // 2. Create the order with server-computed authoritative totalAmount
       const defaultStatus = await tx.orderStatusType.findFirst({ where: { isDefault: true } as any });
       const transactionRef = data.transactionRef
         ?? `ANR${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`
@@ -784,13 +814,13 @@ export async function createOrder(data: {
           customerName: data.customerName,
           customerPhone: data.phoneNumber,
           accountNumber: data.accountNumber,
-          deliveryAddress: data.deliveryAddress,
-          deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : undefined,
-          quantity: data.quantity,
+          deliveryAddress: effectiveWantsDelivery ? data.deliveryAddress : "Өөрөө ирж авна",
+          deliveryDate: (effectiveWantsDelivery && data.deliveryDate) ? new Date(data.deliveryDate) : undefined,
+          quantity: qty,
           batchId: data.batchId,
-          wantsDelivery: data.wantsDelivery ?? false,
+          wantsDelivery: effectiveWantsDelivery,
           paymentStatus: "PENDING",
-          totalAmount: data.totalAmount,
+          totalAmount: authoritativeTotal,
           transactionRef,
           creationSource: "WEB",
           selectedOptions: data.selectedOptions,
@@ -808,7 +838,7 @@ export async function createOrder(data: {
         const variantKey = getVariantKey((batch.product as any)?.options, data.selectedOptions)
 
         if (variantKey && variantStock[variantKey] !== undefined) {
-          const newVariantQty = Math.max(0, variantStock[variantKey] - data.quantity)
+          const newVariantQty = Math.max(0, variantStock[variantKey] - qty)
           variantStock[variantKey] = newVariantQty
           updateData.variantStock = variantStock
         }
@@ -816,7 +846,7 @@ export async function createOrder(data: {
         newRemaining = getVariantStockTotal(variantStock)
         updateData.remainingQuantity = newRemaining
       } else {
-        newRemaining = Math.max(0, batch.remainingQuantity - data.quantity)
+        newRemaining = Math.max(0, batch.remainingQuantity - qty)
         updateData.remainingQuantity = newRemaining
       }
 
@@ -830,39 +860,314 @@ export async function createOrder(data: {
         data: updateData
       });
 
-      return order;
+      return {
+        order,
+        productName: batch.product?.name ?? "Бараа",
+        authoritativeTotal,
+        effectiveWantsDelivery,
+      };
     });
 
     revalidatePath("/admin/products")
     revalidatePath("/admin/orders")
+    revalidatePath("/admin/orders/pending")
     revalidatePath("/")
 
-    // Emit grouped notification (800ms server-side debounce by transactionRef)
+    // Emit grouped notification using authoritative server amount
     try {
-      const order = result as any
-      const batch = await db.batch.findUnique({ where: { id: data.batchId }, include: { product: true } })
+      const order = result.order as any
       emitNewOrder({
-        transactionRef: (result as any).transactionRef || (result as any).id,
+        transactionRef: order.transactionRef || order.id,
         customerName: data.customerName,
         customerPhone: data.phoneNumber,
-        wantsDelivery: data.wantsDelivery ?? false,
+        wantsDelivery: result.effectiveWantsDelivery,
         createdAt: new Date().toISOString(),
-        totalAmount: data.totalAmount,
+        totalAmount: result.authoritativeTotal,
         item: {
           orderId: order.id,
-          productName: batch?.product?.name ?? "Бараа",
-          quantity: data.quantity,
-          totalAmount: data.totalAmount,
+          productName: result.productName,
+          quantity: qty,
+          totalAmount: result.authoritativeTotal,
           batchId: data.batchId,
           selectedOptions: data.selectedOptions,
         }
       })
     } catch { /* non-critical */ }
 
-    return { success: true, order: JSON.parse(JSON.stringify(result)) }
+    return { success: true, order: JSON.parse(JSON.stringify(result.order)) }
   } catch (error: any) {
     console.error("Failed to create order:", error)
     return { success: false, error: error.message || "Failed to create order" }
+  }
+}
+
+export async function createCartOrders(data: {
+  customerName: string
+  phoneNumber: string
+  accountNumber: string
+  deliveryAddress?: string
+  deliveryDate?: string
+  wantsDelivery?: boolean
+  transactionRef?: string
+  items: Array<{
+    batchId: string
+    quantity: number
+    selectedOptions?: any
+    expectedUnitPrice?: number
+  }>
+}) {
+  try {
+    if (!Array.isArray(data.items) || data.items.length === 0) {
+      return { success: false, error: "Таны сагс хоосон байна." }
+    }
+
+    const cleanPhone = (data.phoneNumber || "").replace(/\D/g, "")
+    if (cleanPhone.length !== 8) {
+      return { success: false, error: "Утасны дугаар заавал 8 оронтой байх ёстой" }
+    }
+
+    const { getShopSettings } = await import("./settings-actions")
+    const settings = await getShopSettings()
+    const globalDeliveryFee = Number(settings.delivery_fee || 0)
+
+    const transactionRef =
+      (data.transactionRef && data.transactionRef.trim()) ||
+      `ANR${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+
+    const txResult = await db.$transaction(async (tx) => {
+      // Idempotency check: prevent duplicate submission with same transactionRef
+      const existing = await (tx.order as any).findMany({
+        where: { transactionRef }
+      })
+      if (existing.length > 0) {
+        return {
+          duplicate: true,
+          transactionRef,
+          orders: existing,
+          notifyItems: [] as Array<{ order: any; productName: string; authoritativeTotal: number }>,
+          effectiveWantsDelivery: existing.some((o: any) => o.wantsDelivery),
+        }
+      }
+
+      const uniqueBatchIds = Array.from(new Set(data.items.map(i => i.batchId).filter(Boolean)))
+      const batches = await tx.batch.findMany({
+        where: { id: { in: uniqueBatchIds } },
+        include: { product: true }
+      })
+
+      const batchMap = new Map<string, (typeof batches)[number]>()
+      batches.forEach(b => batchMap.set(b.id, b))
+
+      // Working stock map per batch so multiple variants from the same batch decrement accurately
+      const stockWorking = new Map<string, {
+        remainingQuantity: number
+        variantStock: Record<string, number> | null
+        dirty: boolean
+      }>()
+
+      for (const b of batches) {
+        stockWorking.set(b.id, {
+          remainingQuantity: b.remainingQuantity,
+          variantStock: (b as any).variantStock && typeof (b as any).variantStock === "object"
+            ? { ...((b as any).variantStock as Record<string, number>) }
+            : null,
+          dirty: false,
+        })
+      }
+
+      const priceMismatches: string[] = []
+      const preparedItems: Array<{
+        batch: (typeof batches)[number]
+        qty: number
+        selectedOptions?: any
+        dbUnitPrice: number
+      }> = []
+
+      for (const rawItem of data.items) {
+        const qty = Math.max(1, Math.floor(Number(rawItem.quantity || 1)))
+        const batch = batchMap.get(rawItem.batchId)
+        if (!batch) {
+          throw new Error("Сагсанд байгаа бараа олдсонгүй эсвэл устгагдсан байна.")
+        }
+
+        const prodName = batch.product?.name || "Бараа"
+
+        if (batch.status === "CLOSED" || batch.status === "SHIPPED" || batch.status === "ARRIVED") {
+          throw new Error(`'${prodName}' захиалга хаагдсан тул захиалга авах боломжгүй байна.`)
+        }
+        if (!batch.isAvailableForSale) {
+          throw new Error(`'${prodName}' худалдаанаас хаагдсан байна.`)
+        }
+        if (batch.closingDate && new Date() > new Date(batch.closingDate)) {
+          throw new Error(`'${prodName}'-ны захиалгын хугацаа дууссан байна.`)
+        }
+
+        const dbUnitPrice = resolveAuthoritativeUnitPrice(batch)
+        if (
+          rawItem.expectedUnitPrice !== undefined &&
+          Math.abs(Number(rawItem.expectedUnitPrice) - dbUnitPrice) > 0.01
+        ) {
+          priceMismatches.push(
+            `${prodName} (₮${Number(rawItem.expectedUnitPrice).toLocaleString()} → ₮${dbUnitPrice.toLocaleString()})`
+          )
+        }
+
+        const working = stockWorking.get(batch.id)!
+        if (!batch.isPreOrder) {
+          if (working.variantStock) {
+            const variantKey = getVariantKey((batch.product as any)?.options, rawItem.selectedOptions)
+            if (variantKey && working.variantStock[variantKey] !== undefined) {
+              if (working.variantStock[variantKey] < qty) {
+                throw new Error(
+                  `'${prodName}' сонгосон хувилбарын үлдэгдэл хүрэлцэхгүй байна (${working.variantStock[variantKey]} ш үлдсэн).`
+                )
+              }
+              working.variantStock[variantKey] = Math.max(0, working.variantStock[variantKey] - qty)
+              working.remainingQuantity = getVariantStockTotal(working.variantStock)
+            } else {
+              if (working.remainingQuantity < qty) {
+                throw new Error(`'${prodName}' үлдэгдэл хүрэлцэхгүй байна (${working.remainingQuantity} ш үлдсэн).`)
+              }
+              working.remainingQuantity = Math.max(0, working.remainingQuantity - qty)
+            }
+          } else {
+            if (working.remainingQuantity < qty) {
+              throw new Error(`'${prodName}' үлдэгдэл хүрэлцэхгүй байна (${working.remainingQuantity} ш үлдсэн).`)
+            }
+            working.remainingQuantity = Math.max(0, working.remainingQuantity - qty)
+          }
+          working.dirty = true
+        } else if (working.variantStock) {
+          // Still decrement variant stock tracking for pre-orders if configured
+          const variantKey = getVariantKey((batch.product as any)?.options, rawItem.selectedOptions)
+          if (variantKey && working.variantStock[variantKey] !== undefined) {
+            working.variantStock[variantKey] = Math.max(0, working.variantStock[variantKey] - qty)
+            working.remainingQuantity = getVariantStockTotal(working.variantStock)
+            working.dirty = true
+          }
+        }
+
+        preparedItems.push({
+          batch,
+          qty,
+          selectedOptions: rawItem.selectedOptions,
+          dbUnitPrice,
+        })
+      }
+
+      if (priceMismatches.length > 0) {
+        throw new Error(
+          `PRICE_CHANGED::Дараах барааны үнэ шинэчлэгдсэн тул сагсыг шинэчилж шалгана уу: ${priceMismatches.join(", ")}`
+        )
+      }
+
+      const hasPreOrder = preparedItems.some(it => it.batch.isPreOrder)
+      const effectiveWantsDelivery = hasPreOrder ? false : Boolean(data.wantsDelivery)
+      const maxItemFee = Math.max(0, ...preparedItems.map(it => Number((it.batch as any).deliveryFee || 0)))
+      const singleDeliveryFee = effectiveWantsDelivery
+        ? (maxItemFee > 0 ? maxItemFee : globalDeliveryFee)
+        : 0
+
+      const defaultStatus = await tx.orderStatusType.findFirst({ where: { isDefault: true } as any })
+      const createdOrders: any[] = []
+      const notifyItems: Array<{ order: any; productName: string; authoritativeTotal: number }> = []
+
+      for (let idx = 0; idx < preparedItems.length; idx++) {
+        const item = preparedItems[idx]
+        const authoritativeTotal = item.dbUnitPrice * item.qty + (idx === 0 ? singleDeliveryFee : 0)
+
+        const order = await tx.order.create({
+          data: {
+            customerName: data.customerName,
+            customerPhone: cleanPhone,
+            accountNumber: data.accountNumber,
+            deliveryAddress: effectiveWantsDelivery ? data.deliveryAddress : "Өөрөө ирж авна",
+            deliveryDate: (effectiveWantsDelivery && data.deliveryDate) ? new Date(data.deliveryDate) : undefined,
+            quantity: item.qty,
+            batchId: item.batch.id,
+            wantsDelivery: effectiveWantsDelivery,
+            paymentStatus: "PENDING",
+            totalAmount: authoritativeTotal,
+            transactionRef,
+            creationSource: "WEB",
+            selectedOptions: item.selectedOptions,
+            ...(defaultStatus?.id && { statusId: defaultStatus.id })
+          } as any
+        })
+
+        createdOrders.push(order)
+        notifyItems.push({
+          order,
+          productName: item.batch.product?.name ?? "Бараа",
+          authoritativeTotal,
+        })
+      }
+
+      // Persist updated batch stock once per batch
+      for (const [bId, working] of stockWorking.entries()) {
+        if (!working.dirty) continue
+        const batch = batchMap.get(bId)!
+        const updateData: any = {
+          remainingQuantity: working.remainingQuantity,
+        }
+        if (working.variantStock) {
+          updateData.variantStock = working.variantStock
+        }
+        if (!batch.isPreOrder && working.remainingQuantity <= 0) {
+          updateData.status = "CLOSED"
+        }
+        await tx.batch.update({
+          where: { id: bId },
+          data: updateData
+        })
+      }
+
+      return {
+        duplicate: false,
+        transactionRef,
+        orders: createdOrders,
+        notifyItems,
+        effectiveWantsDelivery,
+      }
+    })
+
+    revalidatePath("/admin/products")
+    revalidatePath("/admin/orders")
+    revalidatePath("/admin/orders/pending")
+    revalidatePath("/")
+
+    if (!txResult.duplicate) {
+      for (const n of txResult.notifyItems) {
+        try {
+          emitNewOrder({
+            transactionRef: txResult.transactionRef,
+            customerName: data.customerName,
+            customerPhone: cleanPhone,
+            wantsDelivery: txResult.effectiveWantsDelivery,
+            createdAt: new Date().toISOString(),
+            totalAmount: n.authoritativeTotal,
+            item: {
+              orderId: n.order.id,
+              productName: n.productName,
+              quantity: n.order.quantity,
+              totalAmount: n.authoritativeTotal,
+              batchId: n.order.batchId,
+              selectedOptions: n.order.selectedOptions,
+            }
+          })
+        } catch { /* non-critical */ }
+      }
+    }
+
+    return {
+      success: true,
+      transactionRef: txResult.transactionRef,
+      duplicate: txResult.duplicate,
+      orders: JSON.parse(JSON.stringify(txResult.orders)),
+    }
+  } catch (error: any) {
+    console.error("Failed to create cart orders:", error)
+    return { success: false, error: error.message || "Захиалга үүсгэхэд алдаа гарлаа" }
   }
 }
 

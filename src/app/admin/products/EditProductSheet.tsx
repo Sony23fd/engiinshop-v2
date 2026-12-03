@@ -38,9 +38,14 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
   const [bulkStockInput, setBulkStockInput] = useState<string>("")
   const [excludedCombos, setExcludedCombos] = useState<Record<string, boolean>>({})
 
-  // Target and remaining quantity state for easy sync button
+  // Target, remaining quantity, and price state for clean sync
   const [targetQuantity, setTargetQuantity] = useState<number>(batch.targetQuantity || 0)
   const [remainingQuantity, setRemainingQuantity] = useState<number>(batch.remainingQuantity || 0)
+  const [price, setPrice] = useState<string>(() => {
+    const bp = parseFloat(String(batch.price ?? 0))
+    const pp = parseFloat(String(batch.product?.price ?? 0))
+    return String(bp > 0 ? bp : pp)
+  })
 
   // Presets
   const OPTION_NAME_PRESETS = ["Хэмжээ", "Өнгө", "Төрөл", "Савлагаа", "Загвар"]
@@ -53,6 +58,10 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
       ? (batch.variantStock as Record<string, number>)
       : null
 
+    const bp = parseFloat(String(batch.price ?? 0))
+    const pp = parseFloat(String(batch.product?.price ?? 0))
+    setPrice(String(bp > 0 ? bp : pp))
+    setIsFreeCargo(Boolean(batch.product?.isFreeCargo || batch.isFreeCargo))
     setTargetQuantity(batch.targetQuantity || 0)
     setRemainingQuantity(batch.remainingQuantity || 0)
     setSelectedCategoryId(batch.categoryId || "")
@@ -113,7 +122,7 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
       setMultiOptionImages({})
       setExcludedCombos({})
     }
-  }, [batch])
+    }, [batch, open])
 
   // Single option helpers
   const addSingleItem = () => setSingleItems(prev => [...prev, { value: "", stock: 0 }])
@@ -242,7 +251,7 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
       description: formData.get("description") as string,
       targetQuantity: Number(formData.get("targetQuantity") || 0),
       remainingQuantity,
-      price: Number(formData.get("price") || 0),
+      price: Number(price || formData.get("price") || 0),
       weight: Number(formData.get("weight") || 0),
       sourceLink: formData.get("sourceLink") as string,
       categoryId: selectedCategoryId || undefined,
@@ -270,7 +279,7 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
           <SheetTitle>Бараа засах</SheetTitle>
           <SheetDescription>#{batch.batchNumber} - {batch.product?.name} мэдээллийг шинэчлэх.</SheetDescription>
         </SheetHeader>
-        <form action={onSubmit} className="space-y-4 mt-6 pb-20">
+        <form key={`${batch.id}-${batch.updatedAt || ""}-${open}`} action={onSubmit} className="space-y-4 mt-6 pb-20">
           <div className="space-y-2">
             <label htmlFor="name" className="text-sm font-medium">Барааны нэр</label>
             <Input id="name" name="name" required defaultValue={batch.product?.name} />
@@ -620,12 +629,11 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
                 id="price"
                 name="price"
                 type="number"
+                step="any"
+                min="0"
                 required
-                defaultValue={(() => {
-                  const bp = parseFloat(String(batch.price ?? 0))
-                  const pp = parseFloat(String(batch.product?.price ?? 0))
-                  return bp > 0 ? bp : pp
-                })()}
+                value={price}
+                onChange={e => setPrice(e.target.value)}
               />
             </div>
             <div className="space-y-2">

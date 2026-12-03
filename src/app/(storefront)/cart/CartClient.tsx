@@ -1,9 +1,9 @@
 "use client"
 
 import { useCart } from "@/context/CartContext"
-import { useState } from "react"
-import { Trash2, Minus, Plus, ShoppingCart, Truck, ShoppingBag, Package, AlertCircle, Info } from "lucide-react"
-import { createOrder } from "@/app/actions/order-actions"
+import { useState, useEffect, useRef } from "react"
+import { Trash2, Minus, Plus, ShoppingCart, Truck, ShoppingBag, Package, AlertCircle, Info, AlertTriangle, RefreshCw } from "lucide-react"
+import { createCartOrders } from "@/app/actions/order-actions"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/components/ui/use-toast"
@@ -16,7 +16,7 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
   globalDeliveryFee?: number;
   deliveryScheduleDays?: string;
 }) {
-  const { items, removeItem, updateQty, clearCart, totalPrice } = useCart()
+  const { items, notices, syncing, removeItem, removeUnavailableItems, updateQty, clearCart, dismissNotices, refreshCartPrices, totalPrice } = useCart()
   const router = useRouter()
   const { toast } = useToast()
   const [wantsDelivery, setWantsDelivery] = useState(false)
@@ -27,6 +27,14 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [selectedDeliveryDate, setSelectedDeliveryDate] = useState<string | null>(null)
   const [formattedPhone, setFormattedPhone] = useState("")
+  const submittingRef = useRef(false)
+  const checkoutRefMap = useRef<{ signature: string; ref: string } | null>(null)
+
+  useEffect(() => {
+    refreshCartPrices()
+  }, [refreshCartPrices])
+
+  const hasUnavailableItems = items.some(i => i.isUnavailable)
 
   function handlePhoneChange(value: string) {
     const digits = value.replace(/\D/g, "").slice(0, 8)
@@ -79,65 +87,146 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
   }
 
   async function handleCheckout(formData: FormData) {
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     setError(null)
     try {
+      // Sync live DB prices right before submitting checkout
+      const syncResult = await refreshCartPrices()
+      if (syncResult.hasPriceChanges) {
+        setError("Зарим барааны үнэ шинэчлэгдсэн тул шинэчилсэн нийт дүнг шалгаад дахин 'Захиалга илгээх' товчийг дарна уу.")
+        checkoutRefMap.current = null
+        submittingRef.current = false
+        setSubmitting(false)
+        return
+      }
+      if (syncResult.hasUnavailable || items.some(i => i.isUnavailable)) {
+        setError("Захиалах боломжгүй эсвэл үлдэгдэл хүрэлцэхгүй бараа сагсанд байна. Хасаад дахин оролдоно уу.")
+        checkoutRefMap.current = null
+        submittingRef.current = false
+        setSubmitting(false)
+        return
+      }
+
       const customerName = formData.get("customerName") as string
       const phoneNumber = formattedPhone.replace(/\D/g, "")
       const accountNumber = formData.get("accountNumber") as string
       const deliveryAddress = formData.get("deliveryAddress") as string
 
-      // Generate one shared transactionRef for all cart orders
-      const sharedRef = `ANR${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+      // Generate stable transactionRef for this cart payload (prevents double clicks creating duplicate orders)
+      const signature = JSON.stringify({
+        items: items.map(i => ({ b: i.batchId, q: i.qty, p: i.unitPrice, o: i.selectedOptions })),
+        wantsDelivery: hasPreOrder ? false : wantsDelivery,
+        deliveryDate: selectedDeliveryDate,
+        phoneNumber,
+      })
+      if (!checkoutRefMap.current || checkoutRefMap.current.signature !== signature) {
+        checkoutRefMap.current = {
+          signature,
+          ref: `ANR${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`
+        }
+      }
+      const sharedRef = checkoutRefMap.current.ref
 
-      // Delivery fee is a ONE-TIME charge — only added to the first order.
-      const results = await Promise.all(
-        items.map((item, idx) =>
-          createOrder({
-            customerName,
-            phoneNumber,
-            accountNumber,
-            deliveryAddress: (wantsDelivery && !hasPreOrder) ? deliveryAddress : "Өөрөө ирж авна",
-            deliveryDate: (wantsDelivery && !hasPreOrder && selectedDeliveryDate) ? selectedDeliveryDate : undefined,
-            quantity: item.qty,
-            totalAmount: item.unitPrice * item.qty + (wantsDelivery && !hasPreOrder && idx === 0 ? singleDeliveryFee : 0),
-            batchId: item.batchId,
-            wantsDelivery: hasPreOrder ? false : wantsDelivery,
-            transactionRef: sharedRef,
-            selectedOptions: item.selectedOptions,
-          })
-        )
-      )
+      const res = await createCartOrders({
+        customerName,
+        phoneNumber,
+        accountNumber,
+        deliveryAddress: (wantsDelivery && !hasPreOrder) ? deliveryAddress : "Өөрөө ирж авна",
+        deliveryDate: (wantsDelivery && !hasPreOrder && selectedDeliveryDate) ? selectedDeliveryDate : undefined,
+        wantsDelivery: hasPreOrder ? false : wantsDelivery,
+        transactionRef: sharedRef,
+        items: items.map(item => ({
+          batchId: item.batchId,
+          quantity: item.qty,
+          selectedOptions: item.selectedOptions,
+          expectedUnitPrice: item.unitPrice,
+        }))
+      })
 
-      const failed = results.find(r => !r.success)
-      if (failed) {
-        setError(failed.error ?? "Захиалга үүсгэхэд алдаа гарлаа")
+      if (!res.success) {
+        const msg = res.error ?? "Захиалга үүсгэхэд алдаа гарлаа"
+        if (msg.startsWith("PRICE_CHANGED::")) {
+          checkoutRefMap.current = null
+          await refreshCartPrices()
+          setError(msg.replace("PRICE_CHANGED::", ""))
+        } else {
+          setError(msg)
+        }
+        submittingRef.current = false
         setSubmitting(false)
         return
       }
 
+      checkoutRefMap.current = null
       toast({ title: "Амжилттай", description: "Захиалгууд үүсгэгдлээ." })
       setIsRedirecting(true)
       clearCart()
-      // Redirect to specific page based on QPay availability
+      const finalRef = res.transactionRef || sharedRef
       if (qpayEnabled) {
-        router.push(`/order-pending/ref/${sharedRef}`)
+        router.push(`/order-pending/ref/${finalRef}`)
       } else {
-        router.push(`/order-manual/ref/${sharedRef}`)
+        router.push(`/order-manual/ref/${finalRef}`)
       }
     } catch (e: any) {
       setError(e.message || "Алдаа гарлаа")
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-12">
-      <h1 className="text-2xl font-bold text-slate-900 mb-8 flex items-center gap-3">
-        <ShoppingCart className="w-6 h-6 text-indigo-500" />
-        Миний сагс
-        <span className="text-base font-normal text-slate-400">({items.length} бараа)</span>
-      </h1>
+      <div className="flex items-center justify-between mb-6 gap-4">
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
+          <ShoppingCart className="w-6 h-6 text-indigo-500" />
+          Миний сагс
+          <span className="text-base font-normal text-slate-400">({items.length} бараа)</span>
+        </h1>
+        {syncing && (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 px-3 py-1 rounded-full">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Үнэ шалгаж байна...
+          </span>
+        )}
+      </div>
+
+      {notices.length > 0 && (
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-amber-900 text-sm">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Сагсан дахь зарим барааны мэдээлэл шинэчлэгдсэн байна</span>
+            </div>
+            <button
+              type="button"
+              onClick={dismissNotices}
+              className="text-xs font-semibold text-amber-700 hover:text-amber-950"
+            >
+              Хаах
+            </button>
+          </div>
+          <ul className="space-y-1 text-xs text-amber-800 pl-6 list-disc">
+            {notices.map((n, i) => (
+              <li key={`${n.itemKey}-${i}`}>
+                <span className="font-semibold">{n.name}:</span>{" "}
+                {n.kind === "price_changed"
+                  ? `Нэгж үнэ ₮${(n.oldPrice || 0).toLocaleString()} → ₮${(n.newPrice || 0).toLocaleString()} болон шинэчлэгдлээ`
+                  : n.reason || "Захиалах боломжгүй болсон байна"}
+              </li>
+            ))}
+          </ul>
+          {hasUnavailableItems && (
+            <button
+              type="button"
+              onClick={removeUnavailableItems}
+              className="text-xs font-bold text-rose-600 hover:text-rose-800 underline pt-1"
+            >
+              Захиалах боломжгүй бараануудыг сагснаас хасах
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-8">
         {/* Cart Items */}
@@ -145,7 +234,7 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
           {items.map((item, idx) => {
             const itemIdentifier = item.itemKey || `${item.batchId}-${idx}`
             return (
-              <div key={itemIdentifier} className="bg-white rounded-xl border p-4 flex gap-4 items-start">
+              <div key={itemIdentifier} className={`bg-white rounded-xl border p-4 flex gap-4 items-start ${item.isUnavailable ? "border-rose-200 bg-rose-50/30" : ""}`}>
                 <div className="w-16 h-16 bg-slate-100 rounded-lg overflow-hidden flex-shrink-0">
                   {item.imageUrl ? (
                     <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
@@ -157,10 +246,15 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
                 </div>
 
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <p className="font-medium text-slate-900 truncate">{item.name}</p>
                     {item.isPreOrder && (
                       <span className="shrink-0 px-1.5 py-0.5 bg-amber-100 text-amber-700 border border-amber-200 text-[10px] font-bold rounded uppercase">Урьдчилсан захиалга</span>
+                    )}
+                    {item.isUnavailable && (
+                      <span className="shrink-0 px-1.5 py-0.5 bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold rounded">
+                        ⚠️ {item.unavailableReason || "Захиалах боломжгүй"}
+                      </span>
                     )}
                   </div>
 
@@ -412,10 +506,10 @@ export function CartClient({ termsOfService, deliveryTerms, qpayEnabled, globalD
 
             <button
               type="submit"
-              disabled={submitting || !agreedToTerms || !!phoneError}
+              disabled={submitting || syncing || hasUnavailableItems || !agreedToTerms || !!phoneError}
               className="w-full bg-[#4F46E5] hover:bg-[#4338ca] text-white py-3 rounded-xl font-bold text-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {submitting ? "Илгээж байна..." : "📦 Захиалга илгээх"}
+              {submitting ? "Илгээж байна..." : syncing ? "Үнэ шалгаж байна..." : "📦 Захиалга илгээх"}
             </button>
           </form>
         </div>

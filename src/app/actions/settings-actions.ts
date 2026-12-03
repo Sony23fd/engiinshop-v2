@@ -151,10 +151,14 @@ export async function getPendingOrders() {
           select: {
             id: true,
             batchNumber: true,
+            price: true,
+            deliveryFee: true,
+            isPreOrder: true,
             product: {
               select: {
                 id: true,
-                name: true
+                name: true,
+                price: true
               }
             },
             category: {

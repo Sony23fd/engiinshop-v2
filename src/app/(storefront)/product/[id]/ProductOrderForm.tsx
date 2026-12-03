@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useRef } from "react"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { Truck, ShoppingBag, AlertCircle, Info, ShoppingCart, Check, Package } from "lucide-react"
-import { useCart } from "@/context/CartContext"
+import { useCart, getCartItemKey } from "@/context/CartContext"
 import { createOrder } from "@/app/actions/order-actions"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/components/ui/use-toast"
@@ -95,6 +95,7 @@ export function ProductOrderForm({
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [selectedDeliveryDate, setSelectedDeliveryDate] = useState<string | null>(null)
   const [cartAdded, setCartAdded] = useState(false)
+  const submittingRef = useRef(false)
 
   // Normalize product options safely
   const normalizedOptions = useMemo(() => normalizeOptions(options), [options])
@@ -249,6 +250,8 @@ export function ProductOrderForm({
       }
     }
 
+    if (submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     setError(null)
 
@@ -260,19 +263,30 @@ export function ProductOrderForm({
       deliveryDate: (wantsDelivery && !isPreOrder && selectedDeliveryDate) ? selectedDeliveryDate : undefined,
       quantity: qty,
       totalAmount,
+      expectedUnitPrice: unitPrice,
       batchId,
       wantsDelivery: isPreOrder ? false : wantsDelivery,
       selectedOptions: Object.keys(selectedOptions).length > 0 ? selectedOptions : undefined
     })
 
     if (result.success) {
-      removeItem(batchId)
+      removeItem(getCartItemKey({
+        batchId,
+        selectedOptions: Object.keys(selectedOptions).length > 0 ? selectedOptions : undefined
+      }))
       const orderId = result.order?.id
       toast({ title: "Амжилттай", description: "Захиалга үүсгэлээ." })
       setIsRedirecting(true)
       router.push(orderId ? `/order-pending/${orderId}` : "/order-success")
     } else {
-      setError(result.error ?? "Алдаа гарлаа")
+      const msg = result.error ?? "Алдаа гарлаа"
+      if (msg.startsWith("PRICE_CHANGED::")) {
+        setError(msg.replace("PRICE_CHANGED::", ""))
+        router.refresh()
+      } else {
+        setError(msg)
+      }
+      submittingRef.current = false
       setSubmitting(false)
     }
   }
