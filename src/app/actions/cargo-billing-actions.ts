@@ -204,13 +204,13 @@ export async function getCargoBillingData(params: CargoBillingQueryParams = {}) 
     }
 
     const [ordersRaw, paidOrdersRaw, batchesRaw, statusesRaw] = await Promise.all([
-      (db.order as any).findMany({
+      db.order.findMany({
         where: validOrderWhere,
         select: orderSelect,
         orderBy: { createdAt: "desc" },
       }),
       // Also gather paid orders in the selected paid period for Tab 3 daily cashflow report
-      (db.order as any).findMany({
+      db.order.findMany({
         where: {
           cargoFeePaid: true,
           cargoPaidAt: bounds
@@ -222,10 +222,10 @@ export async function getCargoBillingData(params: CargoBillingQueryParams = {}) 
         select: orderSelect,
         orderBy: { cargoPaidAt: "desc" },
       }),
-      (db.batch as any).findMany({
+      db.batch.findMany({
         where: {
           OR: [
-            { isArchived: false },
+            { category: { isArchived: false } },
             { orders: { some: { isRefunded: false, paymentStatus: "CONFIRMED" } } },
           ],
         },
