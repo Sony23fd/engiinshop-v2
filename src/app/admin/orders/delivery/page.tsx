@@ -182,6 +182,7 @@ export default async function DeliveryQueuePage({
             currentTab={currentTab} 
             courierPin={settings.courier_pin_code || "2026"} 
             deliveryFee={Number(settings.delivery_fee || 8000)}
+            defaultRatePerKg={Number(settings.cargo_rate_per_kg || 0)}
           />
 
           {totalPages > 1 && (

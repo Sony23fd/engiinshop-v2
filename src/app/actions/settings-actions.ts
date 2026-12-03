@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   delivery_terms: "Хүргэлт нь Улаанбаатар хот дотор үйлчилнэ. Буруу хаяг оруулсны улмаас хүргэлт хийгдээгүй тохиолдолд бид хариуцлага хүлээхгүй. Хүргэлтийн нэмэлт зардал нь захиалгын нийт үнэд тооцогдоно.",
   qpay_enabled: "true",
   delivery_fee: "8000",
+  cargo_rate_per_kg: "",
   cargo_bank_name: "Төрийн Банк",
   cargo_bank_account: "MN660034171700066647",
   cargo_bank_holder: "Мөнхбат Буяннэмэх",
@@ -80,6 +81,8 @@ export async function saveShopSetting(key: string, value: string) {
     revalidatePath("/admin/settings/payment")
     revalidatePath("/admin/settings/terms")
     revalidatePath("/admin/cargo-settings")
+    revalidatePath("/admin/orders/cargo")
+    revalidatePath("/admin/orders/delivery")
     revalidatePath("/admin/faqs")
     revalidatePath("/cart")
     revalidatePath("/track")
@@ -116,6 +119,8 @@ export async function saveMultipleShopSettings(settings: Record<string, string>)
     revalidatePath("/admin/settings/payment")
     revalidatePath("/admin/settings/terms")
     revalidatePath("/admin/cargo-settings")
+    revalidatePath("/admin/orders/cargo")
+    revalidatePath("/admin/orders/delivery")
     revalidatePath("/admin/faqs")
     revalidatePath("/cart")
     revalidatePath("/track")

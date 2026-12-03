@@ -23,13 +23,15 @@ interface DeliveryGroupsManagerProps {
   currentTab: "ready" | "in_transit" | "missing_address"
   courierPin: string
   deliveryFee?: number
+  defaultRatePerKg?: number
 }
 
 export function DeliveryGroupsManager({
   groups,
   currentTab,
   courierPin,
-  deliveryFee = 8000
+  deliveryFee = 8000,
+  defaultRatePerKg = 0
 }: DeliveryGroupsManagerProps) {
   const [selectedGroupKeys, setSelectedGroupKeys] = useState<string[]>([])
   const [loadingAction, setLoadingAction] = useState<"bulk_deliver" | "bulk_handover" | null>(null)
@@ -244,7 +246,7 @@ export function DeliveryGroupsManager({
               </div>
 
               <div className={`transition-all rounded-xl ${isSelected ? "ring-2 ring-indigo-500 shadow-md" : ""}`}>
-                <DeliveryGroupCard groupOrders={groupOrders} deliveryFee={deliveryFee} />
+                <DeliveryGroupCard groupOrders={groupOrders} deliveryFee={deliveryFee} defaultRatePerKg={defaultRatePerKg} />
               </div>
             </div>
           )

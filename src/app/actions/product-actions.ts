@@ -500,6 +500,7 @@ export async function updateProduct(data: {
   options?: any[]
   variantStock?: Record<string, number> | null
   isFreeCargo?: boolean
+  cargoFeeStatus?: string
   imageUrl?: string
   images?: string[]
   videoUrl?: string
@@ -547,6 +548,7 @@ export async function updateProduct(data: {
       remainingQuantity: finalRemainingQty,
       status: status,
       ...(data.isFreeCargo !== undefined && { isFreeCargo: data.isFreeCargo }),
+      ...(data.cargoFeeStatus !== undefined && { cargoFeeStatus: data.cargoFeeStatus }),
     }
     if (data.categoryId) {
       batchUpdateData.categoryId = data.categoryId

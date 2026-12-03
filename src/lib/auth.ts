@@ -57,9 +57,8 @@ export async function logActivity({
  * CARGO_ADMIN allowed routes (prefix match)
  */
 export const CARGO_ADMIN_ALLOWED_ROUTES = [
-  "/admin/orders/batch",
-  "/admin/orders/search",
-  "/admin/orders/category",
+  "/admin/home",
+  "/admin/orders",
   "/admin/cargo-settings",
 ]
 

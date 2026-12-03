@@ -26,15 +26,17 @@ import {
 } from "lucide-react"
 import { addOrderToBatch } from "@/app/actions/order-actions"
 import { ProductOption, getVariantKey } from "@/lib/variant-utils"
+import { calculateBatchUnitCargo } from "@/lib/cargo-utils"
 
 interface AddOrderSheetProps {
   batchId: string
   batch: any
   normOptions: ProductOption[]
   statuses: any[]
+  defaultRatePerKg?: number
 }
 
-export function AddOrderSheet({ batchId, batch, normOptions, statuses }: AddOrderSheetProps) {
+export function AddOrderSheet({ batchId, batch, normOptions, statuses, defaultRatePerKg = 0 }: AddOrderSheetProps) {
   const router = useRouter()
   const { toast } = useToast()
   
@@ -73,8 +75,8 @@ export function AddOrderSheet({ batchId, batch, normOptions, statuses }: AddOrde
   // Pricing calculations
   const unitPrice = Number(batch.price || 0)
   const totalAmount = unitPrice * Math.max(1, quantity)
-  const weightKg = Number(batch.product?.weightKg || 0)
-  const estimatedCargo = Math.round(weightKg * 15000) * Math.max(1, quantity)
+  const unitCargoCalc = calculateBatchUnitCargo(batch, defaultRatePerKg)
+  const estimatedCargo = unitCargoCalc.unitFee * Math.max(1, quantity)
 
   // Quick reset form
   const resetForm = () => {
@@ -336,7 +338,7 @@ export function AddOrderSheet({ batchId, batch, normOptions, statuses }: AddOrde
             </div>
             {estimatedCargo > 0 && (
               <div className="flex justify-between items-center text-slate-500 text-[11px] pt-1 border-t border-slate-200">
-                <span>Тооцоолсон карго ({weightKg}кг):</span>
+                <span>Тооцоолсон карго ({unitCargoCalc.weight}кг):</span>
                 <span>{estimatedCargo.toLocaleString()}₮</span>
               </div>
             )}

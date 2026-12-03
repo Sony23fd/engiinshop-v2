@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache"
 import { cookies } from "next/headers"
 import { getShopSettings } from "./settings-actions"
 import { logAdminActivity } from "@/lib/activity-logger"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 
 const COOKIE_NAME = "courier_auth_session"
 
@@ -139,11 +140,34 @@ export async function courierConfirmDelivered(orderIds: string[], providedPin?: 
       return { success: false, error: "'Хүргэгдсэн' статус олдсонгүй" }
     }
 
-    await (db.order as any).updateMany({
-      where: { id: { in: orderIds } },
-      data: {
-        statusId: deliveredStatus.id,
-        deliveryFeePaid: true // Delivery completed means payment confirmed
+    const [settings, targetOrders] = await Promise.all([
+      getShopSettings(),
+      (db.order as any).findMany({
+        where: { id: { in: orderIds } },
+        include: { batch: { include: { product: true } } }
+      })
+    ])
+    const defaultRatePerKg = Number(settings.cargo_rate_per_kg || 0)
+    const now = new Date()
+
+    await db.$transaction(async (tx) => {
+      for (const order of targetOrders) {
+        const calc = calculateOrderCargo(order, defaultRatePerKg)
+        const updateData: any = {
+          statusId: deliveredStatus.id,
+          deliveryFeePaid: true,
+        }
+        if (!order.cargoFeePaid) {
+          updateData.cargoFeePaid = true
+          updateData.cargoPaidAt = now
+          updateData.cargoPaymentMethod = calc.isFreeCargo ? "FREE" : "BANK_TRANSFER"
+          updateData.cargoPaidAmount = calc.isFreeCargo ? 0 : calc.totalFee
+          updateData.cargoCollectedBy = "Хүргэлтийн ажилтан"
+        }
+        await (tx.order as any).update({
+          where: { id: order.id },
+          data: updateData
+        })
       }
     })
 
@@ -160,6 +184,7 @@ export async function courierConfirmDelivered(orderIds: string[], providedPin?: 
     revalidatePath("/courier")
     revalidatePath("/admin/orders/delivery")
     revalidatePath("/admin/orders/delivered")
+    revalidatePath("/admin/orders/cargo")
     revalidatePath("/track")
     return { success: true }
   } catch (err: any) {

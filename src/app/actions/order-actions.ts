@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache"
 import { emitNewOrder } from "@/lib/orderEvents"
 import { getCurrentAdmin, logActivity } from "@/lib/auth"
 import { getVariantKey, getVariantStockTotal } from "@/lib/variant-utils"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
+import { getShopSettings } from "@/app/actions/settings-actions"
 
 export async function getOrders() {
   try {
@@ -75,6 +77,12 @@ export async function getPickedUpOrders(days: number = 30, page: number = 1, lim
         accountNumber: true,
         quantity: true,
         totalAmount: true,
+        cargoFee: true,
+        cargoFeeIsTotal: true,
+        cargoFeePaid: true,
+        cargoPaidAt: true,
+        cargoPaidAmount: true,
+        cargoPaymentMethod: true,
         transactionRef: true,
         paymentStatus: true,
         updatedAt: true,
@@ -83,7 +91,9 @@ export async function getPickedUpOrders(days: number = 30, page: number = 1, lim
           select: {
             id: true,
             batchNumber: true,
-            product: { select: { id: true, name: true } },
+            cargoFeeStatus: true,
+            isFreeCargo: true,
+            product: { select: { id: true, name: true, weight: true, isFreeCargo: true } },
             category: { select: { id: true, name: true } }
           }
         }
@@ -326,14 +336,62 @@ export async function getDeliveryOrders(date?: string, tab: string = "ready") {
   }
 }
 
+async function syncOrdersCargoPaymentInternal(
+  tx: any,
+  orders: any[],
+  isPaid: boolean,
+  paymentMethod: "BANK_TRANSFER" | "CASH" | "QPAY" = "BANK_TRANSFER",
+  collectorName: string = "Админ"
+) {
+  const settings = await getShopSettings()
+  const defaultRatePerKg = Number(settings.cargo_rate_per_kg || 0)
+  const now = new Date()
+
+  for (const order of orders) {
+    const calc = calculateOrderCargo(order, defaultRatePerKg)
+    if (isPaid) {
+      if (order.cargoFeePaid) continue
+      await (tx.order as any).update({
+        where: { id: order.id },
+        data: {
+          cargoFeePaid: true,
+          cargoPaidAt: now,
+          cargoPaymentMethod: calc.isFreeCargo ? "FREE" : paymentMethod,
+          cargoPaidAmount: calc.isFreeCargo ? 0 : calc.totalFee,
+          cargoCollectedBy: collectorName,
+        }
+      })
+    } else {
+      await (tx.order as any).update({
+        where: { id: order.id },
+        data: {
+          cargoFeePaid: false,
+          cargoPaidAt: null,
+          cargoPaidAmount: null,
+          cargoPaymentMethod: null,
+          cargoCollectedBy: null,
+        }
+      })
+    }
+  }
+}
+
 export async function markDeliveryFeePaid(orderIds: string[], isPaid: boolean = true) {
   try {
     const adminMode = await getCurrentAdmin()
     if (!adminMode) return { success: false, error: "Хандах эрхгүй" }
 
-    await (db.order as any).updateMany({
+    const orders = await (db.order as any).findMany({
       where: { id: { in: orderIds } },
-      data: { deliveryFeePaid: isPaid }
+      include: { batch: { include: { product: true } } }
+    })
+
+    await db.$transaction(async (tx) => {
+      await (tx.order as any).updateMany({
+        where: { id: { in: orderIds } },
+        data: { deliveryFeePaid: isPaid }
+      })
+      await syncOrdersCargoPaymentInternal(tx, orders, isPaid, "BANK_TRANSFER", adminMode.name || "Админ")
     })
 
     await logActivity({
@@ -346,6 +404,7 @@ export async function markDeliveryFeePaid(orderIds: string[], isPaid: boolean = 
     })
 
     revalidatePath("/admin/orders/delivery")
+    revalidatePath("/admin/orders/cargo")
     revalidatePath("/track")
     return { success: true }
   } catch (err: any) {
@@ -365,14 +424,27 @@ export async function handoverOrdersToCourier(orderIds: string[], autoConfirmFee
     })
     if (!courierStatus) return { success: false, error: "'Хүргэлтийн ажилтанд өгсөн' статус олдсонгүй" }
 
-    const updateData: any = { statusId: courierStatus.id, wantsDelivery: true }
-    if (autoConfirmFee) {
-      updateData.deliveryFeePaid = true
-    }
+    const orders = autoConfirmFee
+      ? await (db.order as any).findMany({
+          where: { id: { in: orderIds } },
+          include: { batch: { include: { product: true } } }
+        })
+      : []
 
-    await db.order.updateMany({
-      where: { id: { in: orderIds } },
-      data: updateData as any
+    await db.$transaction(async (tx) => {
+      const updateData: any = { statusId: courierStatus.id, wantsDelivery: true }
+      if (autoConfirmFee) {
+        updateData.deliveryFeePaid = true
+      }
+
+      await (tx.order as any).updateMany({
+        where: { id: { in: orderIds } },
+        data: updateData
+      })
+
+      if (autoConfirmFee && orders.length > 0) {
+        await syncOrdersCargoPaymentInternal(tx, orders, true, "BANK_TRANSFER", adminMode.name || "Карго Админ")
+      }
     })
 
     await logActivity({
@@ -396,6 +468,7 @@ export async function handoverOrdersToCourier(orderIds: string[], autoConfirmFee
     })
 
     revalidatePath("/admin/orders/delivery")
+    revalidatePath("/admin/orders/cargo")
     revalidatePath("/track")
     return { success: true }
   } catch (err: any) {
@@ -496,7 +569,10 @@ export async function confirmDeliveryGroup(orderIds: string[]) {
   }
 }
 
-export async function markDeliveryAsPickedUp(orderIds: string[]) {
+export async function markDeliveryAsPickedUp(
+  orderIds: string[],
+  options?: { confirmCargoPaid?: boolean; cargoPaymentMethod?: "BANK_TRANSFER" | "CASH" }
+) {
   try {
     const admin = await getCurrentAdmin()
     if (!admin) return { success: false, error: "Хандах эрхгүй" }
@@ -506,12 +582,31 @@ export async function markDeliveryAsPickedUp(orderIds: string[]) {
     })
     if (!pickedUpStatus) return { success: false, error: "\"Өөрөө ирж авсан\" статус олдсонгүй" }
 
-    await db.order.updateMany({
-      where: { id: { in: orderIds } },
-      data: {
-        statusId: pickedUpStatus.id,
-        wantsDelivery: false
-      } as any
+    const orders = options?.confirmCargoPaid
+      ? await (db.order as any).findMany({
+          where: { id: { in: orderIds } },
+          include: { batch: { include: { product: true } } }
+        })
+      : []
+
+    await db.$transaction(async (tx) => {
+      await (tx.order as any).updateMany({
+        where: { id: { in: orderIds } },
+        data: {
+          statusId: pickedUpStatus.id,
+          wantsDelivery: false
+        }
+      })
+
+      if (options?.confirmCargoPaid && orders.length > 0) {
+        await syncOrdersCargoPaymentInternal(
+          tx,
+          orders,
+          true,
+          options.cargoPaymentMethod || "BANK_TRANSFER",
+          admin.name || "Админ"
+        )
+      }
     })
 
     await logActivity({
@@ -520,12 +615,13 @@ export async function markDeliveryAsPickedUp(orderIds: string[]) {
       userRole: admin.role,
       action: "Хүргэлтээс → Өөрөө авсан руу шилжүүлэв",
       target: "Захиалгууд",
-      detail: `${orderIds.length} ширхэг захиалга хүргэлтийн жагсаалтаас хасагдав (хэрэглэгч өөрөө ирж авсан)`,
+      detail: `${orderIds.length} ширхэг захиалга хүргэлтийн жагсаалтаас хасагдав (хэрэглэгч өөрөө ирж авсан)${options?.confirmCargoPaid ? " + карго төлбөр батлагдлаа" : ""}`,
     })
 
     revalidatePath("/admin/orders/delivery")
     revalidatePath("/admin/orders/picked-up")
     revalidatePath("/admin/orders/overdue-storage")
+    revalidatePath("/admin/orders/cargo")
     revalidatePath("/admin/orders")
     revalidatePath("/track")
 
@@ -1562,6 +1658,14 @@ export async function updateOrderDetails(orderId: string, data: any) {
           ...(nextTotal !== undefined && { totalAmount: nextTotal }),
           accountNumber: data.accountNumber,
           cargoFee: data.cargoFee,
+          ...(data.cargoFeeIsTotal !== undefined && { cargoFeeIsTotal: Boolean(data.cargoFeeIsTotal) }),
+          ...(data.cargoFeePaid !== undefined && {
+            cargoFeePaid: Boolean(data.cargoFeePaid),
+            cargoPaidAt: data.cargoFeePaid ? (oldOrder.cargoPaidAt || new Date()) : null,
+            cargoPaidAmount: data.cargoFeePaid ? Number(data.cargoPaidAmount ?? data.cargoFee ?? 0) : null,
+            cargoPaymentMethod: data.cargoFeePaid ? (data.cargoPaymentMethod || "BANK_TRANSFER") : null,
+            cargoCollectedBy: data.cargoFeePaid ? (admin.name || "Админ") : null,
+          }),
           ...(data.selectedOptions !== undefined && { selectedOptions: data.selectedOptions })
         } as any
       })
@@ -1789,7 +1893,7 @@ export async function updateBatchOrderStatusesByIds(
   orderIds: string[],
   statusId: string,
   reason?: string,
-  options?: { allowOverrideFinal?: boolean }
+  options?: { allowOverrideFinal?: boolean; confirmCargoPaid?: boolean; cargoPaymentMethod?: "BANK_TRANSFER" | "CASH" }
 ) {
   try {
     const adminMode = await getCurrentAdmin()
@@ -1803,6 +1907,9 @@ export async function updateBatchOrderStatusesByIds(
     if (!targetStatus) return { success: false, error: "Статус олдсонгүй" }
 
     const isToCancelled = targetStatus.name === "Цуцлагдсан"
+    const settings = options?.confirmCargoPaid ? await getShopSettings() : null
+    const defaultRatePerKg = settings ? Number(settings.cargo_rate_per_kg || 0) : 0
+    const now = new Date()
 
     let updatedCount = 0
     let skippedFinalCount = 0
@@ -1811,7 +1918,7 @@ export async function updateBatchOrderStatusesByIds(
       // 1. Get orders to check their previous statuses and batches
       const orders = await (tx.order as any).findMany({
         where: { id: { in: orderIds } },
-        include: { status: true }
+        include: { status: true, batch: { include: { product: true } } }
       })
 
       for (const order of orders) {
@@ -1866,6 +1973,15 @@ export async function updateBatchOrderStatusesByIds(
           updateData.wantsDelivery = false
         }
 
+        if (targetStatus.name === "Өөрөө ирж авсан" && options?.confirmCargoPaid && !order.cargoFeePaid) {
+          const calc = calculateOrderCargo(order, defaultRatePerKg)
+          updateData.cargoFeePaid = true
+          updateData.cargoPaidAt = now
+          updateData.cargoPaymentMethod = calc.isFreeCargo ? "FREE" : (options.cargoPaymentMethod || "BANK_TRANSFER")
+          updateData.cargoPaidAmount = calc.isFreeCargo ? 0 : calc.totalFee
+          updateData.cargoCollectedBy = adminMode.name || "Админ"
+        }
+
         await (tx.order as any).update({
           where: { id: order.id },
           data: updateData
@@ -1886,6 +2002,7 @@ export async function updateBatchOrderStatusesByIds(
 
     // Revalidate widespread paths due to mass update
     revalidatePath("/admin/orders/search")
+    revalidatePath("/admin/orders/cargo")
     revalidatePath("/admin/orders")
     revalidatePath("/admin/orders/rejected")
     revalidatePath("/admin/orders/delivery")
@@ -2003,17 +2120,13 @@ export async function requestDelivery(orderIds: string[], deliveryAddress: strin
     const { getShopSettings } = await import("./settings-actions")
     const settings = await getShopSettings()
     const deliveryFee = Number(settings.delivery_fee || "8000")
+    const defaultRatePerKg = Number(settings.cargo_rate_per_kg || "0")
 
-    // Calculate total cargo fee for eligible orders
+    // Calculate remaining unpaid cargo fee for eligible orders
     let totalCargoFee = 0
     for (const o of eligibleOrders) {
-      if (o.batch?.product?.isFreeCargo || o.batch?.isFreeCargo) {
-        continue // Free cargo item
-      }
-      const unitCargoFee = Number(o.batch?.cargoFeeStatus || 0) * Number(o.batch?.product?.weight || 0)
-      const customCargoFee = Number(o.cargoFee || 0)
-      const orderFee = customCargoFee > 0 ? customCargoFee * Number(o.quantity || 1) : unitCargoFee * Number(o.quantity || 1)
-      totalCargoFee += orderFee
+      const calc = calculateOrderCargo(o, defaultRatePerKg)
+      totalCargoFee += calc.remainingFee
     }
 
     const totalPayableFee = totalCargoFee + deliveryFee
@@ -2139,7 +2252,7 @@ export async function checkDeliveryPayment(orderIds: string[], invoiceId: string
 
     const orders = await (db.order as any).findMany({
       where: { id: { in: orderIds } },
-      select: { customerPhone: true }
+      include: { batch: { include: { product: true } } }
     });
     const invalidPhoneOrders = orders.filter((o: any) => {
       const p = (o.customerPhone || "").replace(/\+976/g, "").replace(/\s+/g, "").replace(/-/g, "").trim();
@@ -2156,15 +2269,19 @@ export async function checkDeliveryPayment(orderIds: string[], invoiceId: string
     const checkRes = await checkQPayPayment(invoiceId)
 
     if (checkRes.success && checkRes.data && checkRes.data.paid_amount > 0) {
-      await (db.order as any).updateMany({
-        where: { id: { in: orderIds } },
-        data: {
-          wantsDelivery: true,
-          deliveryFeePaid: true
-        }
+      await db.$transaction(async (tx) => {
+        await (tx.order as any).updateMany({
+          where: { id: { in: orderIds } },
+          data: {
+            wantsDelivery: true,
+            deliveryFeePaid: true
+          }
+        })
+        await syncOrdersCargoPaymentInternal(tx, orders, true, "QPAY", "QPay Автомат")
       })
       revalidatePath("/track")
       revalidatePath("/admin/orders")
+      revalidatePath("/admin/orders/cargo")
       return { success: true, paid: true }
     }
 

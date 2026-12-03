@@ -126,12 +126,16 @@ export function BatchOrdersClient({
     }
 
     const rawTotal = form.get("totalAmount")
+    const rawCargo = form.get("cargoFee")
     const data: any = {
       customerName: form.get("customerName") as string,
       customerPhone: form.get("customerPhone") as string,
       accountNumber: form.get("accountNumber") as string,
       quantity: Number(form.get("quantity") || 1),
       ...(rawTotal !== null && rawTotal !== "" && { totalAmount: Number(rawTotal) }),
+      ...(rawCargo !== null && rawCargo !== "" && { cargoFee: Number(rawCargo) }),
+      cargoFeeIsTotal: form.get("cargoFeeIsTotal") === "on",
+      cargoFeePaid: form.get("cargoFeePaid") === "on",
       deliveryAddress: form.get("deliveryAddress") as string,
       ...(normOptions.length > 0 && {
         selectedOptions: Object.keys(editedOptions).length > 0 ? editedOptions : undefined
@@ -775,6 +779,40 @@ export function BatchOrdersClient({
               <div className="space-y-2">
                 <label className="text-sm font-medium">Захиалгын нийт дүн (₮)</label>
                 <Input name="totalAmount" type="number" step="any" required defaultValue={Number(editingOrder.totalAmount || 0)} />
+              </div>
+              <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-lg space-y-2.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-amber-900">Тусгай карго үнэ (₮)</label>
+                  <Input
+                    name="cargoFee"
+                    type="number"
+                    min="0"
+                    step="100"
+                    placeholder="Жин × тарифаар бодох бол 0 үлдээнэ үү"
+                    defaultValue={Number(editingOrder.cargoFee || 0)}
+                    className="bg-white h-9"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <label className="flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="cargoFeeIsTotal"
+                      defaultChecked={Boolean(editingOrder.cargoFeeIsTotal)}
+                      className="rounded border-slate-300"
+                    />
+                    Нийт уут/багцын дүн (үгүй бол × тоо ширхэг)
+                  </label>
+                  <label className="flex items-center gap-1.5 font-bold text-emerald-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="cargoFeePaid"
+                      defaultChecked={Boolean(editingOrder.cargoFeePaid)}
+                      className="rounded border-emerald-400 text-emerald-600"
+                    />
+                    Карго төлөгдсөн
+                  </label>
+                </div>
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Хүргэлтийн хаяг</label>

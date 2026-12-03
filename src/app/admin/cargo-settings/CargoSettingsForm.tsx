@@ -11,6 +11,7 @@ const BANK_FIELDS = [
   { key: "cargo_bank_holder", label: "Карго Данс эзэмшигч", placeholder: "Мөнхбат Буяннэмэх", desc: "Данс эзэмшигчийн нэр" },
   { key: "cargo_payment_instruction", label: "Гүйлгээний утгын заавар", placeholder: "Гүйлгээний утга дээр утасныхаа дугаарыг заавал бичнэ үү.", desc: "Шилжүүлэг хийх үед хэрэглэгчид өгөх заавар" },
   { key: "delivery_fee", label: "Хүргэлтийн суурь төлбөр (₮)", placeholder: "8000", desc: "Хот доторх хүргэлтийн үндсэн дүн" },
+  { key: "cargo_rate_per_kg", label: "Ерөнхий карго тариф (₮ / 1 кг)", placeholder: "Жишээ нь: 5000", desc: "Жин орсон ч тусгай тарифгүй багцад 1 кг тутамд бодох суурь үнэ" },
 ]
 
 export function CargoSettingsForm({ settings }: { settings: Record<string, string> }) {

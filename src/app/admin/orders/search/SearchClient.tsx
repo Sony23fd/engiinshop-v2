@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { searchOrders, updateOrderStatus } from "@/app/actions/order-actions"
 import { formatSelectedOptions } from "@/lib/variant-utils"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 import {
   Table,
   TableBody,
@@ -32,7 +33,7 @@ import { CustomerProfileModal } from "@/components/admin/CustomerProfileModal"
 import { PrintLabelsButton } from "@/components/admin/PrintLabelsButton"
 import { GlobalAddOrderModal } from "@/components/admin/orders/GlobalAddOrderModal"
 
-export default function SearchClient({ statuses }: { statuses: any[] }) {
+export default function SearchClient({ statuses, defaultRatePerKg = 0 }: { statuses: any[]; defaultRatePerKg?: number }) {
   const [query, setQuery] = useState("")
   const [orders, setOrders] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -225,13 +226,18 @@ export default function SearchClient({ statuses }: { statuses: any[] }) {
             const someSelected = selectedInGroup.length > 0 && !allSelected
 
             // Calculate total cargo fee for the group
-            const totalGroupCargoFee = group.reduce((sum, order) => {
-              const unitCargoFee = Number(order.batch?.cargoFeeStatus || 0) * Number(order.batch?.product?.weight || 0);
-              const orderCustomFee = Number(order.cargoFee || 0);
-              const qty = Number(order.quantity || 1);
-              const orderCargoFee = orderCustomFee > 0 ? orderCustomFee * qty : unitCargoFee * qty;
-              return sum + orderCargoFee;
-            }, 0);
+            const groupCargoStats = group.reduce(
+              (acc, order) => {
+                const calc = calculateOrderCargo(order, defaultRatePerKg)
+                return {
+                  total: acc.total + calc.totalFee,
+                  remaining: acc.remaining + calc.remainingFee,
+                  allFree: acc.allFree && calc.isFreeCargo,
+                }
+              },
+              { total: 0, remaining: 0, allFree: true }
+            );
+            const totalGroupCargoFee = groupCargoStats.total;
 
             return (
               <div key={groupKey} className="bg-white rounded-xl border shadow-sm overflow-hidden border-l-4 border-l-indigo-400">
@@ -263,6 +269,11 @@ export default function SearchClient({ statuses }: { statuses: any[] }) {
                         {totalGroupCargoFee > 0 ? (
                           <span className="text-sm font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
                             📦 Каргоны нийт: ₮{totalGroupCargoFee.toLocaleString()}
+                            {groupCargoStats.remaining === 0 ? " (Төлөгдсөн ✓)" : groupCargoStats.remaining < totalGroupCargoFee ? ` (Үлдэгдэл: ₮${groupCargoStats.remaining.toLocaleString()})` : ""}
+                          </span>
+                        ) : groupCargoStats.allFree ? (
+                          <span className="text-sm font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            ✈️ Карго үнэгүй
                           </span>
                         ) : (
                           <span className="text-sm font-medium text-slate-400 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md">
@@ -280,7 +291,9 @@ export default function SearchClient({ statuses }: { statuses: any[] }) {
                        onUpdated={refreshSearchData}
                      />
                      <GroupStatusUpdater 
-                       selectedOrderIds={selectedInGroup} 
+                       selectedOrderIds={selectedInGroup}
+                       selectedOrders={group.filter(o => selectedInGroup.includes(o.id))}
+                       defaultRatePerKg={defaultRatePerKg}
                        statuses={statuses} 
                        onUpdated={refreshSearchData} 
                      />
@@ -338,13 +351,17 @@ export default function SearchClient({ statuses }: { statuses: any[] }) {
                               Төлбөр: <strong className="text-slate-700">₮{Number(order.totalAmount || 0).toLocaleString()}</strong>
                             </span>
                             {(() => {
-                              const unitCargo = Number(order.batch?.cargoFeeStatus || 0) * Number(order.batch?.product?.weight || 0);
-                              const customCargo = Number(order.cargoFee || 0);
-                              const qty = Number(order.quantity || 1);
-                              const orderCargo = customCargo > 0 ? customCargo * qty : unitCargo * qty;
-                              return orderCargo > 0 ? (
-                                <span className="text-amber-600 text-xs font-medium">
-                                  Карго: ₮{orderCargo.toLocaleString()}
+                              const calc = calculateOrderCargo(order, defaultRatePerKg);
+                              if (calc.isFreeCargo) {
+                                return (
+                                  <span className="text-emerald-600 text-xs font-medium">
+                                    Карго: Үнэгүй
+                                  </span>
+                                );
+                              }
+                              return calc.totalFee > 0 ? (
+                                <span className={`text-xs font-medium ${calc.isPaid ? "text-emerald-700" : "text-amber-600"}`}>
+                                  Карго: ₮{calc.totalFee.toLocaleString()} {calc.isPaid ? "(Төлсөн ✓)" : ""}
                                 </span>
                               ) : null;
                             })()}

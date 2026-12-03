@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ChevronDown, Loader2, PackageCheck, Truck, XCircle, DollarSign } from "lucide-react"
 import { bulkUpdateBatchStatus } from "@/app/actions/batch-actions"
+import { calculateBatchUnitCargo } from "@/lib/cargo-utils"
 import { useToast } from "@/components/ui/use-toast"
 import { BatchStatus } from "@prisma/client"
 
@@ -26,7 +27,8 @@ export function CategoryBatchesTable({
   role, 
   categories,
   page,
-  itemsPerPage
+  itemsPerPage,
+  defaultRatePerKg = 0
 }: { 
   batches: any[], 
   query: string, 
@@ -35,7 +37,8 @@ export function CategoryBatchesTable({
   role: string, 
   categories: any[],
   page: number,
-  itemsPerPage: number
+  itemsPerPage: number,
+  defaultRatePerKg?: number
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
@@ -214,7 +217,7 @@ export function CategoryBatchesTable({
                     </td>
                     <td className="px-4 py-4 text-right">
                       <div className="bg-slate-100 rounded px-2 py-1 inline-block text-slate-600 text-xs font-medium min-w-[30px] text-center">
-                         {batch.cargoFeeStatus || "0"}
+                         {batch.cargoFeeStatus || (defaultRatePerKg > 0 ? `${defaultRatePerKg}` : "0")}
                       </div>
                     </td>
                     <td className="px-4 py-4 text-right">
@@ -223,7 +226,12 @@ export function CategoryBatchesTable({
                       </div>
                     </td>
                     <td className="px-4 py-4 text-right font-semibold text-slate-800 whitespace-nowrap">
-                      {(Number(batch.cargoFeeStatus || 0) * Number(batch.product?.weight || 0)).toLocaleString()} ₮
+                      {(() => {
+                        const unitCalc = calculateBatchUnitCargo(batch, defaultRatePerKg)
+                        if (unitCalc.isFreeCargo) return <span className="text-emerald-700 text-xs font-bold">Үнэгүй</span>
+                        if (unitCalc.needsPricing) return <span className="text-slate-400 text-xs">Тодорхойгүй</span>
+                        return `${unitCalc.unitFee.toLocaleString()} ₮`
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right sticky right-0 bg-white">
                       <BatchRowActions batch={batch} categoryId={categoryId} role={role} allCategories={categories || []} />

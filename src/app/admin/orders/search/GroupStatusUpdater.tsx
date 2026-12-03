@@ -2,27 +2,44 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { updateBatchOrderStatusesByIds } from "@/app/actions/order-actions"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 import { Loader2 } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
 import { RejectionDialog } from "@/components/admin/RejectionDialog"
 
 export function GroupStatusUpdater({
   selectedOrderIds,
+  selectedOrders = [],
+  defaultRatePerKg = 0,
   statuses,
   onUpdated
 }: {
   selectedOrderIds: string[]
+  selectedOrders?: any[]
+  defaultRatePerKg?: number
   statuses: any[]
   onUpdated: () => void
 }) {
   const [loading, setLoading] = useState(false)
   const [selectedStatus, setSelectedStatus] = useState("")
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false)
+  const [confirmCargoPaid, setConfirmCargoPaid] = useState(true)
+  const [cargoPaymentMethod, setCargoPaymentMethod] = useState<"CASH" | "BANK_TRANSFER">("BANK_TRANSFER")
   const { toast } = useToast()
+
+  const targetStatus = statuses.find(s => s.id === selectedStatus)
+  const isToPickedUp = targetStatus?.name === "Өөрөө ирж авсан"
+  const unpaidCargoTotal = selectedOrders.reduce((sum, o) => {
+    const calc = calculateOrderCargo(o, defaultRatePerKg)
+    return sum + calc.remainingFee
+  }, 0)
 
   async function executeBulkUpdate(reason?: string) {
     setLoading(true)
-    const res = await updateBatchOrderStatusesByIds(selectedOrderIds, selectedStatus, reason)
+    const res = await updateBatchOrderStatusesByIds(selectedOrderIds, selectedStatus, reason, {
+      confirmCargoPaid: isToPickedUp && unpaidCargoTotal > 0 ? confirmCargoPaid : undefined,
+      cargoPaymentMethod: isToPickedUp && unpaidCargoTotal > 0 && confirmCargoPaid ? cargoPaymentMethod : undefined,
+    })
     setLoading(false)
 
     if (res.success) {
@@ -72,6 +89,29 @@ export function GroupStatusUpdater({
           <option key={s.id} value={s.id}>{s.name}</option>
         ))}
       </select>
+      {isToPickedUp && unpaidCargoTotal > 0 && (
+        <div className="flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1 text-xs">
+          <label className="flex items-center gap-1.5 font-semibold text-amber-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmCargoPaid}
+              onChange={(e) => setConfirmCargoPaid(e.target.checked)}
+              className="rounded border-amber-400 text-emerald-600"
+            />
+            Карго ({unpaidCargoTotal.toLocaleString()}₮) төлөгдсөн
+          </label>
+          {confirmCargoPaid && (
+            <select
+              value={cargoPaymentMethod}
+              onChange={(e) => setCargoPaymentMethod(e.target.value as "CASH" | "BANK_TRANSFER")}
+              className="border border-amber-200 bg-white rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
+            >
+              <option value="BANK_TRANSFER">Данс 2</option>
+              <option value="CASH">Бэлэн</option>
+            </select>
+          )}
+        </div>
+      )}
       <Button 
         type="submit" 
         disabled={loading || selectedOrderIds.length === 0 || !selectedStatus} 

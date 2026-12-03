@@ -5,15 +5,18 @@ import { User, Truck, Box, Tag, CheckCircle2, AlertCircle, Edit2 } from "lucide-
 import { GroupDeliveryActions } from "./GroupDeliveryActions"
 import { formatSelectedOptions } from "@/lib/variant-utils"
 import { updateDeliveryAddressForOrders } from "@/app/actions/order-actions"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 import { useToast } from "@/components/ui/use-toast"
 import { useRouter } from "next/navigation"
 
 export function DeliveryGroupCard({ 
   groupOrders,
-  deliveryFee = 8000
+  deliveryFee = 8000,
+  defaultRatePerKg = 0
 }: { 
   groupOrders: any[];
   deliveryFee?: number;
+  defaultRatePerKg?: number;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>(groupOrders.map(o => o.id))
   const { toast } = useToast()
@@ -58,13 +61,14 @@ export function DeliveryGroupCard({
   const isFeePaid = groupOrders.every((o: any) => o.deliveryFeePaid === true)
 
   let totalCargoFee = 0
+  let remainingCargoFee = 0
   for (const o of groupOrders) {
-    if (o.batch?.product?.isFreeCargo || o.batch?.isFreeCargo) continue
-    const unitCargo = Number(o.batch?.cargoFeeStatus || 0) * Number(o.batch?.product?.weight || 0)
-    const customCargo = Number(o.cargoFee || 0)
-    const orderFee = customCargo > 0 ? customCargo * Number(o.quantity || 1) : unitCargo * Number(o.quantity || 1)
-    totalCargoFee += orderFee
+    const calc = calculateOrderCargo(o, defaultRatePerKg)
+    totalCargoFee += calc.totalFee
+    remainingCargoFee += calc.remainingFee
   }
+  const deliveryFeeToCollect = isFeePaid ? 0 : deliveryFee
+  const totalRemainingDue = remainingCargoFee + deliveryFeeToCollect
 
   const allSelected = selectedIds.length === groupOrders.length
   const someSelected = selectedIds.length > 0 && !allSelected
@@ -133,12 +137,12 @@ export function DeliveryGroupCard({
             </span>
           )}
         </div>
-        <div className="text-slate-500 text-xs flex items-center gap-3">
-          <span>📦 Карго: <strong className="text-slate-800 font-semibold">{totalCargoFee > 0 ? `${totalCargoFee.toLocaleString()} ₮` : "Үнэгүй"}</strong></span>
+        <div className="text-slate-500 text-xs flex items-center gap-3 flex-wrap">
+          <span>📦 Карго: <strong className="text-slate-800 font-semibold">{totalCargoFee > 0 ? `${totalCargoFee.toLocaleString()} ₮` : "Үнэгүй"}</strong>{totalCargoFee > 0 && remainingCargoFee === 0 ? <span className="ml-1 text-emerald-700 font-bold">(Төлсөн)</span> : null}</span>
           <span>·</span>
           <span>🚚 Хүргэлт: <strong className="text-slate-800 font-semibold">{deliveryFee.toLocaleString()} ₮</strong></span>
           <span>·</span>
-          <span>Нийт: <strong className="text-slate-900 font-bold">{(totalCargoFee + deliveryFee).toLocaleString()} ₮</strong></span>
+          <span>Үлдэгдэл төлөх: <strong className="text-slate-900 font-bold">{totalRemainingDue.toLocaleString()} ₮</strong></span>
         </div>
       </div>
 

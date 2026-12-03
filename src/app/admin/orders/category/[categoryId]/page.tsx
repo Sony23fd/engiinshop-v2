@@ -3,6 +3,7 @@ import { Plus, Search, ArrowLeft } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { getBatchesByCategory, createBatch } from "@/app/actions/batch-actions"
 import { getCategoryById, getCategories } from "@/app/actions/category-actions"
+import { getShopSettings } from "@/app/actions/settings-actions"
 import { getCurrentAdmin } from "@/lib/auth"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -49,11 +50,13 @@ export default async function CategoryBatchesPage({
   const admin = await getCurrentAdmin()
   const role = admin?.role || "ADMIN"
 
-  const [{ batches, success }, { category }, { categories }] = await Promise.all([
+  const [{ batches, success }, { category }, { categories }, settings] = await Promise.all([
     getBatchesByCategory(categoryId),
     getCategoryById(categoryId),
-    getCategories()
+    getCategories(),
+    getShopSettings()
   ])
+  const defaultRatePerKg = Number(settings.cargo_rate_per_kg || 0)
 
   if (!category) {
     notFound()
@@ -107,6 +110,7 @@ export default async function CategoryBatchesPage({
           categories={categories || []}
           page={page}
           itemsPerPage={itemsPerPage}
+          defaultRatePerKg={defaultRatePerKg}
         />
       </div>
     </div>

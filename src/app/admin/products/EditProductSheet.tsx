@@ -257,7 +257,8 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
       categoryId: selectedCategoryId || undefined,
       options: hasVariants ? finalOptions : [],
       variantStock: hasVariants ? finalVariantStockMap : null,
-      isFreeCargo
+      isFreeCargo,
+      cargoFeeStatus: String(formData.get("cargoFeeStatus") || "").trim(),
     })
 
     setLoading(false)
@@ -622,7 +623,7 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
             <Textarea id="description" name="description" defaultValue={batch.description || batch.product?.description} />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-3 gap-3">
             <div className="space-y-2">
               <label htmlFor="price" className="text-sm font-medium">Үнэ (₮)</label>
               <Input
@@ -644,6 +645,18 @@ export function EditProductSheet({ batch, categories = [] }: EditProductSheetPro
                 type="number"
                 step="0.01"
                 defaultValue={Number(batch.product?.weight || 0)}
+              />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="cargoFeeStatus" className="text-sm font-medium">Тариф (₮/кг)</label>
+              <Input
+                id="cargoFeeStatus"
+                name="cargoFeeStatus"
+                type="number"
+                min="0"
+                step="100"
+                placeholder="Ерөнхий"
+                defaultValue={batch.cargoFeeStatus || ""}
               />
             </div>
           </div>

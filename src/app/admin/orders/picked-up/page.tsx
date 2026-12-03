@@ -1,4 +1,6 @@
 import { getPickedUpOrders } from "@/app/actions/order-actions"
+import { getShopSettings } from "@/app/actions/settings-actions"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 import { GroupPickedUpActions } from "./GroupPickedUpActions"
 import { DateRangeFilter } from "@/components/admin/DateRangeFilter"
 import { ListSearchFilter } from "@/components/admin/ListSearchFilter"
@@ -14,7 +16,11 @@ export default async function PickedUpOrdersPage({ searchParams }: { searchParam
   const page = p.page ? parseInt(p.page, 10) : 1;
   const itemsPerPage = 50;
 
-  const { groups, totalItems, totalGroups, totalPages = 1 } = await getPickedUpOrders(days, page, itemsPerPage, q)
+  const [{ groups, totalItems, totalGroups, totalPages = 1 }, settings] = await Promise.all([
+    getPickedUpOrders(days, page, itemsPerPage, q),
+    getShopSettings(),
+  ])
+  const defaultRatePerKg = Number(settings.cargo_rate_per_kg || 0)
 
   const allGroups = groups || [];
 
@@ -48,6 +54,18 @@ export default async function PickedUpOrdersPage({ searchParams }: { searchParam
             const totalAmount = groupOrders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0)
             const wantsDelivery = groupOrders.some((o: any) => o.wantsDelivery)
             const deliveryAddress = groupOrders.find((o: any) => o.deliveryAddress)?.deliveryAddress
+            const cargoSummary = groupOrders.reduce(
+              (acc: { total: number; unpaid: number; unpaidIds: string[] }, o: any) => {
+                const calc = calculateOrderCargo(o, defaultRatePerKg)
+                acc.total += calc.totalFee
+                if (calc.remainingFee > 0) {
+                  acc.unpaid += calc.remainingFee
+                  acc.unpaidIds.push(o.id)
+                }
+                return acc
+              },
+              { total: 0, unpaid: 0, unpaidIds: [] as string[] }
+            )
 
             return (
               <div key={first.transactionRef || first.id}
@@ -80,6 +98,17 @@ export default async function PickedUpOrdersPage({ searchParams }: { searchParam
                         <Truck className="w-3 h-3" /> Хүргэлт
                       </span>
                     )}
+                    {cargoSummary.total > 0 && (
+                      cargoSummary.unpaid > 0 ? (
+                        <span className="bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full font-bold">
+                          📦 Карго: ₮{cargoSummary.unpaid.toLocaleString()} (Төлөөгүй)
+                        </span>
+                      ) : (
+                        <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs px-2 py-0.5 rounded-full font-bold">
+                          📦 Карго: ₮{cargoSummary.total.toLocaleString()} (Төлсөн ✓)
+                        </span>
+                      )
+                    )}
                     <span className="font-bold text-slate-600 text-sm">
                       Нийт ₮{totalAmount.toLocaleString()}
                     </span>
@@ -107,8 +136,20 @@ export default async function PickedUpOrdersPage({ searchParams }: { searchParam
                               <span className="font-medium text-slate-800">{order.quantity} ш</span>
                             </div>
                             <div>
-                              <span className="text-slate-400 text-xs block">Дүн</span>
+                              <span className="text-slate-400 text-xs block">Дүн / Карго</span>
                               <span className="font-semibold text-slate-600">₮{Number(order.totalAmount || 0).toLocaleString()}</span>
+                              {(() => {
+                                const calc = calculateOrderCargo(order, defaultRatePerKg)
+                                if (calc.isFreeCargo) return <span className="block text-[11px] text-emerald-600">Карго: Үнэгүй</span>
+                                if (calc.totalFee > 0) {
+                                  return (
+                                    <span className={`block text-[11px] font-medium ${calc.isPaid ? "text-emerald-700" : "text-amber-700"}`}>
+                                      Карго: ₮{calc.totalFee.toLocaleString()} {calc.isPaid ? "(Төлсөн ✓)" : "(Төлөөгүй)"}
+                                    </span>
+                                  )
+                                }
+                                return null
+                              })()}
                             </div>
                             <div>
                               <span className="text-slate-400 text-xs block">Үүсгэсэн</span>
@@ -130,7 +171,11 @@ export default async function PickedUpOrdersPage({ searchParams }: { searchParam
                   <p className="text-xs text-slate-400">
                     Энэ хэрэглэгч ачаагаа өөрөө ирж авсан байна
                   </p>
-                  <GroupPickedUpActions orderIds={groupOrders.map((o: any) => o.id)} />
+                  <GroupPickedUpActions
+                    orderIds={groupOrders.map((o: any) => o.id)}
+                    unpaidOrderIds={cargoSummary.unpaidIds}
+                    unpaidCargoAmount={cargoSummary.unpaid}
+                  />
                 </div>
               </div>
             )

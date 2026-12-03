@@ -106,6 +106,12 @@ model Order {
   deliveryRequestedAt   DateTime?
   statusId              String?
   cargoFee              Decimal?         @default(0)
+  cargoFeeIsTotal       Boolean          @default(false)
+  cargoFeePaid          Boolean          @default(false)
+  cargoPaidAt           DateTime?
+  cargoPaidAmount       Decimal?
+  cargoPaymentMethod    String?
+  cargoCollectedBy      String?
   wantsDelivery         Boolean          @default(false)
   deliveryFeePaid       Boolean          @default(false)
   deliveryQpayInvoiceId String?
@@ -147,6 +153,8 @@ model Order {
   @@index([accountNumber])
   @@index([statusId])
   @@index([shipmentId])
+  @@index([cargoFeePaid])
+  @@index([cargoPaidAt])
 }
 
 model Shipment {

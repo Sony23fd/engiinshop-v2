@@ -18,6 +18,7 @@ import DeliveryRequestButton from "./DeliveryRequestButton"
 import { OrderStatusTimeline } from "@/components/OrderStatusTimeline"
 import { RefreshButton } from "@/components/storefront/track/RefreshButton"
 import { formatSelectedOptions } from "@/lib/variant-utils"
+import { calculateOrderCargo } from "@/lib/cargo-utils"
 
 export const dynamic = "force-dynamic"
 
@@ -227,13 +228,17 @@ function UnifiedDeliverySection({ groups, settings }: { groups: any[][], setting
   if (alreadyDelivered.length === 0 && eligibleForDelivery.length === 0 && notYetDeliverable.length === 0) return null
   const hasMixedDeliverable = eligibleForDelivery.length > 0 && notYetDeliverable.length > 0;
 
-  const totalEligibleCargoFee = eligibleForDelivery.reduce((sum: number, o: any) => {
-    if (o.batch?.product?.isFreeCargo || o.batch?.isFreeCargo) return sum;
-    const unit = Number(o.batch?.cargoFeeStatus || 0) * Number(o.batch?.product?.weight || 0);
-    const custom = Number(o.cargoFee || 0);
-    const orderFee = custom > 0 ? custom * Number(o.quantity || 1) : unit * Number(o.quantity || 1);
-    return sum + orderFee;
-  }, 0);
+  const defaultRatePerKg = Number(settings.cargo_rate_per_kg || 0)
+  const { totalEligibleCargoFee, alreadyPaidCargoFee } = eligibleForDelivery.reduce(
+    (acc: { totalEligibleCargoFee: number; alreadyPaidCargoFee: number }, o: any) => {
+      const calc = calculateOrderCargo(o, defaultRatePerKg)
+      return {
+        totalEligibleCargoFee: acc.totalEligibleCargoFee + calc.remainingFee,
+        alreadyPaidCargoFee: acc.alreadyPaidCargoFee + calc.paidAmount,
+      }
+    },
+    { totalEligibleCargoFee: 0, alreadyPaidCargoFee: 0 }
+  )
 
   const deliveryFee = Number(settings.delivery_fee || 8000);
 
@@ -285,7 +290,14 @@ function UnifiedDeliverySection({ groups, settings }: { groups: any[][], setting
             </p>
             <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto text-xs">
               <span className="font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
-                Карго: <strong className="text-slate-800">{totalEligibleCargoFee > 0 ? `${totalEligibleCargoFee.toLocaleString()} ₮` : "Үнэгүй"}</strong>
+                Карго:{" "}
+                <strong className={totalEligibleCargoFee === 0 && alreadyPaidCargoFee > 0 ? "text-emerald-700" : "text-slate-800"}>
+                  {totalEligibleCargoFee > 0
+                    ? `${totalEligibleCargoFee.toLocaleString()} ₮`
+                    : alreadyPaidCargoFee > 0
+                      ? `${alreadyPaidCargoFee.toLocaleString()} ₮ (Төлөгдсөн ✓)`
+                      : "Үнэгүй"}
+                </strong>
               </span>
               <span className="font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-md">
                 Хүргэлт: <strong className="text-indigo-900">{deliveryFee.toLocaleString()} ₮</strong>
@@ -468,20 +480,22 @@ function OrderGroup({ orders, completed = false, deliveryScheduleDays = "3,6", s
                   <div className="flex flex-wrap items-center gap-2 mt-0.5">
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wide">#{order.orderNumber} · {order.quantity} ширхэг</span>
                     {(() => {
-                      if (order.batch?.product?.isFreeCargo || order.batch?.isFreeCargo) {
+                      const calc = calculateOrderCargo(order, settings?.cargo_rate_per_kg);
+                      if (calc.isFreeCargo) {
                         return (
                           <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
                             ✈️ Карго: 0₮ (Үнэгүй)
                           </span>
                         );
                       }
-                      const unit = Number(order.batch?.cargoFeeStatus || 0) * Number(order.batch?.product?.weight || 0);
-                      const custom = Number(order.cargoFee || 0);
-                      const fee = custom > 0 ? custom * Number(order.quantity || 1) : unit * Number(order.quantity || 1);
-                      if (fee > 0) {
-                        return (
+                      if (calc.totalFee > 0) {
+                        return calc.isPaid ? (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                            Карго: {calc.paidAmount.toLocaleString()}₮ (Төлөгдсөн ✓)
+                          </span>
+                        ) : (
                           <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-1.5 py-0.5 rounded">
-                            Карго: {fee.toLocaleString()}₮
+                            Карго: {calc.totalFee.toLocaleString()}₮
                           </span>
                         );
                       }
