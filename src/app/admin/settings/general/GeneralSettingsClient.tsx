@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
-import { Loader2, Upload, ImageIcon, Sparkles, Send, Bot } from "lucide-react"
+import { Loader2, Upload, ImageIcon, Sparkles, Send, Bot, Globe, Share2, Trash2 } from "lucide-react"
 import { useToast } from "@/components/ui/use-toast"
 import Image from "next/image"
 import { Switch } from "@/components/ui/switch"
@@ -52,6 +52,11 @@ export function GeneralSettingsClient({ initialSettings, userRole }: Props) {
   const [telegramBotToken, setTelegramBotToken] = useState(initialSettings["telegram_bot_token"] || "")
   const [telegramChatId, setTelegramChatId] = useState(initialSettings["telegram_chat_id"] || "")
   const [isTestingTelegram, setIsTestingTelegram] = useState(false)
+
+  const [seoTitle, setSeoTitle] = useState(initialSettings["seo_title"] || "")
+  const [seoDescription, setSeoDescription] = useState(initialSettings["seo_description"] || "")
+  const [seoKeywords, setSeoKeywords] = useState(initialSettings["seo_keywords"] || "")
+  const [seoOgImage, setSeoOgImage] = useState(initialSettings["seo_og_image"] || "")
 
   async function handleTestTelegram() {
     if (!telegramBotToken.trim() || !telegramChatId.trim()) {
@@ -141,6 +146,10 @@ export function GeneralSettingsClient({ initialSettings, userRole }: Props) {
         hero_carousel_images: JSON.stringify(carouselImages),
         telegram_bot_token: telegramBotToken.trim(),
         telegram_chat_id: telegramChatId.trim(),
+        seo_title: seoTitle.trim(),
+        seo_description: seoDescription.trim(),
+        seo_keywords: seoKeywords.trim(),
+        seo_og_image: seoOgImage.trim(),
       }
 
       const res = await fetch("/api/admin/settings", {
@@ -413,6 +422,148 @@ export function GeneralSettingsClient({ initialSettings, userRole }: Props) {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </CardContent>
+        <CardFooter className="bg-slate-50 border-t border-slate-100 flex justify-end">
+          <Button 
+            onClick={handleSave} 
+            disabled={isUploading || isSaving}
+            className="bg-[#4e3dc7] hover:bg-indigo-700 text-white shadow-sm font-medium px-6"
+          >
+            {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+            Хадгалах
+          </Button>
+        </CardFooter>
+      </Card>
+
+      {/* SEO & Social Share Settings Card */}
+      <Card className="border-slate-200 shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Globe className="w-5 h-5 text-indigo-600" />
+            <CardTitle>SEO &amp; Сошиал Шэйр Preview Тохиргоо</CardTitle>
+          </div>
+          <CardDescription>
+            Google хайлт болон Facebook, Messenger, Telegram дээр сайтын линк шэйрлэх үед харагдах гарчиг, тайлбар болон зургийг удирдах хэсэг.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-sm font-semibold text-slate-700">SEO Гарчиг (Title)</label>
+                <Input
+                  value={seoTitle}
+                  onChange={e => setSeoTitle(e.target.value)}
+                  placeholder="Anar Korea Shop | Солонгосоос шууд бараа захиалга"
+                  className="bg-white"
+                />
+                <p className="text-[11px] text-slate-400">Хоосон үлдээвэл Монгол хэлний үндсэн SEO гарчгийг ашиглана.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-semibold text-slate-700">SEO Тайлбар (Meta Description)</label>
+                  <span className={`text-[11px] font-mono ${seoDescription.length > 160 ? "text-amber-600 font-bold" : "text-slate-400"}`}>
+                    {seoDescription.length}/160
+                  </span>
+                </div>
+                <Textarea
+                  rows={3}
+                  value={seoDescription}
+                  onChange={e => setSeoDescription(e.target.value)}
+                  placeholder="Солонгосоос гоо сайхан, хувцас, эрүүл мэнд, ахуйн хэрэглээний оригнал бүтээгдэхүүнийг хамгийн хурднаар, баталгаат каргогоор Улаанбаатарт хүргэнэ."
+                  className="bg-white resize-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-sm font-semibold text-slate-700">Түлхүүр үгс (Keywords — таслалаар)</label>
+                <Input
+                  value={seoKeywords}
+                  onChange={e => setSeoKeywords(e.target.value)}
+                  placeholder="Anar Korea Shop, Солонгос бараа захиалга, гоо сайхан..."
+                  className="bg-white"
+                />
+              </div>
+
+              <div className="space-y-2 pt-1">
+                <label className="text-sm font-semibold text-slate-700 block">Тусгай Сошиал Шэйр Баннер (1200×630)</label>
+                <div className="flex items-center gap-3 flex-wrap">
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{seoOgImage ? "Баннер солих" : "Зураг байршуулах"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploading}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        setIsUploading(true)
+                        const fd = new FormData()
+                        fd.append("file", file)
+                        try {
+                          const res = await fetch("/api/admin/settings/upload", { method: "POST", body: fd })
+                          const data = await res.json()
+                          if (!res.ok) throw new Error(data.error)
+                          setSeoOgImage(data.url)
+                          toast({ title: "SEO баннер хуулагдлаа", description: "Хадгалах товчийг дарж баталгаажуулна уу." })
+                        } catch (err: any) {
+                          toast({ variant: "destructive", title: "Алдаа", description: err.message })
+                        } finally {
+                          setIsUploading(false)
+                        }
+                      }}
+                    />
+                  </label>
+                  {seoOgImage && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSeoOgImage("")}
+                      className="h-8 text-xs text-rose-600 border-rose-200 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 mr-1" /> Устгах (Автомат карт ашиглах)
+                    </Button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Оруулахгүй орхивол систем брэнд лого, өнгө болон уриа текстээр HD 1200×630 карт автоматаар үүсгэнэ.
+                </p>
+              </div>
+            </div>
+
+            {/* Live Social Share Preview */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500">
+                <Share2 className="w-3.5 h-3.5 text-indigo-500" />
+                Facebook / Messenger Шэйр Харагдах Байдал
+              </div>
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-slate-100 shadow-xs">
+                <div className="relative aspect-[1200/630] bg-indigo-900 overflow-hidden">
+                  <img
+                    src={seoOgImage || "/opengraph-image"}
+                    alt="OG Preview"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-3.5 bg-slate-50 border-t border-slate-200 space-y-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">anarkoreashop.mn</p>
+                  <p className="font-bold text-sm text-slate-900 line-clamp-1">
+                    {seoTitle.trim() || "Anar Korea Shop | Солонгосоос шууд бараа захиалга"}
+                  </p>
+                  <p className="text-xs text-slate-500 line-clamp-2">
+                    {seoDescription.trim() || "Солонгосоос гоо сайхан, хувцас, эрүүл мэнд, ахуйн хэрэглээний оригнал бүтээгдэхүүнийг хамгийн хурднаар, баталгаат каргогоор Улаанбаатарт хүргэнэ."}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                * Барааны линк шэйрлэх үед тухайн барааны бодит зураг болон ₮ үнэтэй карт автоматаар гарна.
+              </p>
             </div>
           </div>
         </CardContent>

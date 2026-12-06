@@ -6,6 +6,7 @@ import { requestDelivery, checkDeliveryPayment, confirmManualDeliveryRequest } f
 import Image from "next/image"
 import { useToast } from "@/components/ui/use-toast"
 import { getUpcomingDeliveryDates } from "@/lib/utils"
+import { copyTextSafe } from "@/lib/clipboard"
 
 export default function DeliveryRequestButton({ orderIds, deliveryScheduleDays = "3,6" }: { orderIds: string[], deliveryScheduleDays?: string }) {
   const [open, setOpen] = useState(false)
@@ -23,13 +24,21 @@ export default function DeliveryRequestButton({ orderIds, deliveryScheduleDays =
   const [copiedData, setCopiedData] = useState("")
 
   async function copyToClipboard(text: string, customMsg?: string) {
-    await navigator.clipboard.writeText(text)
-    setCopiedData(text)
-    toast({ 
-      title: "Хуулагдлаа!", 
-      description: customMsg || text 
-    })
-    setTimeout(() => setCopiedData(""), 2000)
+    const ok = await copyTextSafe(text)
+    if (ok) {
+      setCopiedData(text)
+      toast({ 
+        title: "Хуулагдлаа!", 
+        description: customMsg || text 
+      })
+      setTimeout(() => setCopiedData(""), 2000)
+    } else {
+      toast({
+        variant: "destructive",
+        title: "Шууд хуулах боломжгүй байна",
+        description: "Кодыг удаан дарж байгаад хуулж авна уу."
+      })
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -145,14 +154,14 @@ export default function DeliveryRequestButton({ orderIds, deliveryScheduleDays =
             <span className="text-xs text-red-700 font-extrabold uppercase tracking-wider">1. Гүйлгээний утга (Эхлээд хуулна уу!)</span>
             <span className="bg-red-600 text-white text-[9px] font-bold px-2 py-0.5 rounded uppercase">Маш чухал</span>
           </div>
-          <div className="bg-white border border-red-200 rounded-lg p-3 flex justify-between items-center shadow-2xs">
-            <span className="font-bold text-sm text-red-950 font-mono leading-tight select-all">
+          <div className="bg-white border border-red-200 rounded-lg p-3 flex justify-between items-center gap-2 min-w-0 shadow-2xs">
+            <span className="min-w-0 flex-1 font-bold text-sm text-red-950 font-mono leading-tight select-all break-all">
               {manualData.bank_note}
             </span>
             <button
               type="button"
               onClick={() => copyToClipboard(manualData.bank_note, "Гүйлгээний утга хуулагдлаа! Одоо 2-р алхмын данс руу шилжүүлнэ үү.")}
-              className="flex items-center gap-1.5 bg-red-100 hover:bg-red-200 text-red-700 px-2.5 py-1.5 rounded text-xs uppercase font-bold transition-colors shrink-0 ml-2"
+              className="flex items-center gap-1.5 bg-red-100 hover:bg-red-200 text-red-700 px-2.5 py-1.5 rounded text-xs uppercase font-bold transition-colors shrink-0 whitespace-nowrap"
             >
               {copiedData === manualData.bank_note ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedData === manualData.bank_note ? "Хуулсан" : "Хуулах"}
@@ -175,14 +184,14 @@ export default function DeliveryRequestButton({ orderIds, deliveryScheduleDays =
             <span className="text-slate-500 font-medium">Хүлээн авах банк:</span>
             <span className="font-bold text-slate-800">{manualData.bank_name}</span>
           </div>
-          <div className="flex justify-between items-center pt-1">
-            <span className="text-slate-500 font-medium">Карго данс:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-900 text-base font-mono">{manualData.bank_account}</span>
+          <div className="flex flex-wrap sm:flex-nowrap justify-between items-center gap-2 pt-1 min-w-0">
+            <span className="text-slate-500 font-medium shrink-0">Карго данс:</span>
+            <div className="flex items-center gap-2 min-w-0 max-w-full">
+              <span className="font-bold text-slate-900 text-sm sm:text-base font-mono break-all select-all">{manualData.bank_account}</span>
               <button
                 type="button"
                 onClick={() => copyToClipboard(manualData.bank_account, "Дансны дугаар хуулагдлаа. Банкны апп дээрээ гүйлгээний утгаа заавал наана уу!")}
-                className="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-2.5 py-1.5 rounded text-xs uppercase font-bold transition-colors border border-indigo-100"
+                className="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-2.5 py-1.5 rounded text-xs uppercase font-bold transition-colors border border-indigo-100 shrink-0 whitespace-nowrap"
               >
                 {copiedData === manualData.bank_account ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />}
                 {copiedData === manualData.bank_account ? "Хуулсан" : "Хуулах"}

@@ -1,5 +1,6 @@
 import { getOrdersByAccount } from "@/app/actions/order-actions"
 import { getShopSettings } from "@/app/actions/settings-actions"
+import type { Metadata } from "next"
 import Image from "next/image"
 import { 
   CheckCircle2, 
@@ -21,6 +22,32 @@ import { formatSelectedOptions } from "@/lib/variant-utils"
 import { calculateOrderCargo } from "@/lib/cargo-utils"
 
 export const dynamic = "force-dynamic"
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ account?: string }>
+}): Promise<Metadata> {
+  const sp = await searchParams
+  const hasAccountQuery = Boolean(sp?.account?.trim())
+  return {
+    title: "Захиалга шалгах & Хүргэлт захиалах",
+    description:
+      "Утасны дугаар, гүйлгээний код болон дансны дугаараараа Солонгосоос ирж буй захиалгын явцаа шууд шалгаж, хүргэлтээ баталгаажуулаарай.",
+    alternates: { canonical: "/track" },
+    openGraph: {
+      type: "website",
+      locale: "mn_MN",
+      url: "/track",
+      title: "Захиалга шалгах | Anar Korea Shop",
+      description: "Захиалгын төлөв, карго болон хүргэлт шалгах хэсэг.",
+      images: [{ url: "/opengraph-image", width: 1200, height: 630, type: "image/png" }],
+    },
+    robots: hasAccountQuery
+      ? { index: false, follow: false }
+      : { index: true, follow: true },
+  }
+}
 
 export default async function TrackOrderPage({
   searchParams,

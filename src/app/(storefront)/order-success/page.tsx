@@ -1,6 +1,12 @@
 import Link from "next/link"
+import type { Metadata } from "next"
 import { CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+
+export const metadata: Metadata = {
+  title: "Захиалга амжилттай",
+  robots: { index: false, follow: false },
+}
 
 export default function OrderSuccessPage() {
   return (

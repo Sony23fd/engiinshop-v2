@@ -6,8 +6,17 @@ import { ShieldCheck, Lock, Clock, ArrowLeft, Phone, Shield } from "lucide-react
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Нууцлалын бодлого | Anar Korea Shop",
+  title: "Нууцлалын бодлого",
   description: "Anar Korea Shop онлайн дэлгүүрийн хэрэглэгчийн хувийн мэдээлэл хамгаалах, нууцлалын бодлого.",
+  alternates: { canonical: "/privacy" },
+  openGraph: {
+    type: "website",
+    locale: "mn_MN",
+    url: "/privacy",
+    title: "Нууцлалын бодлого | Anar Korea Shop",
+    description: "Anar Korea Shop онлайн дэлгүүрийн хэрэглэгчийн хувийн мэдээлэл хамгаалах, нууцлалын бодлого.",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, type: "image/png" }],
+  },
 }
 
 const FALLBACK_PRIVACY = `1. Хувийн мэдээлэл цуглуулах

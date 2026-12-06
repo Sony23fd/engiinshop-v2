@@ -48,7 +48,11 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   footer_guarantee_title: "Найдвартай хүргэлт",
   footer_guarantee_text: "Захиалгын төлбөр баталгаажсанаас хойш шууд ачигдах бөгөөд албан ёсны каргогоор танд хүрнэ.",
   maintenance_title: "Түр засвартай байна",
-  maintenance_message: "Эрхэм харилцагч танд энэ өдрийн мэнд хүргэе. Манай сайт дээр одоогоор өгөгдлийн шинэчлэл хийгдэж байгаа тул түр хугацаанд хаагдлаа. Та хэсэг хугацааны дараа дахин хандана уу. Баярлалаа!"
+  maintenance_message: "Эрхэм харилцагч танд энэ өдрийн мэнд хүргэе. Манай сайт дээр одоогоор өгөгдлийн шинэчлэл хийгдэж байгаа тул түр хугацаанд хаагдлаа. Та хэсэг хугацааны дараа дахин хандана уу. Баярлалаа!",
+  seo_title: "",
+  seo_description: "",
+  seo_keywords: "",
+  seo_og_image: ""
 }
 
 export const getShopSettings = cache(async (): Promise<Record<string, string>> => {

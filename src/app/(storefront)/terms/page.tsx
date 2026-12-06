@@ -6,8 +6,17 @@ import { FileText, ShieldCheck, Clock, ArrowLeft, Mail, Phone } from "lucide-rea
 export const dynamic = "force-dynamic"
 
 export const metadata: Metadata = {
-  title: "Үйлчилгээний нөхцөл | Anar Korea Shop",
+  title: "Үйлчилгээний нөхцөл",
   description: "Anar Korea Shop онлайн дэлгүүрийн үйлчилгээний нөхцөл, захиалга баталгаажуулалт, төлбөр, тээвэрлэлтийн журам.",
+  alternates: { canonical: "/terms" },
+  openGraph: {
+    type: "website",
+    locale: "mn_MN",
+    url: "/terms",
+    title: "Үйлчилгээний нөхцөл | Anar Korea Shop",
+    description: "Anar Korea Shop онлайн дэлгүүрийн үйлчилгээний нөхцөл, захиалга баталгаажуулалт, төлбөр, тээвэрлэлтийн журам.",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, type: "image/png" }],
+  },
 }
 
 const FALLBACK_TERMS = `1. Ерөнхий нөхцөл

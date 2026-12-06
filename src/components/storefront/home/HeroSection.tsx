@@ -30,6 +30,7 @@ export async function HeroSection() {
       <div className="relative z-10 w-full max-w-6xl mx-auto px-4 py-12 md:py-20 flex flex-col items-center gap-10">
         
         {/* Optional Text Content */}
+        {!showText && <h1 className="sr-only">{titleText} — Anar Korea Shop</h1>}
         {showText && (
           <div className="bg-white/5 backdrop-blur-2xl border border-white/10 rounded-3xl p-8 md:p-14 lg:p-16 shadow-[0_0_50px_rgba(0,0,0,0.1)] flex flex-col items-center text-center relative overflow-hidden w-full max-w-4xl">
             <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-white/20 shadow-sm backdrop-blur-md mb-8">

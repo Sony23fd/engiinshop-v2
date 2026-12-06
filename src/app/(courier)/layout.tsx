@@ -1,8 +1,9 @@
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
-  title: "Хүргэлтийн систем | Anar Korea Shop",
+  title: "Хүргэлтийн систем",
   description: "Хүргэлтийн ажилтанд зориулсан шуурхай удирдлагын систем",
+  robots: { index: false, follow: false },
 }
 
 export default function CourierLayout({

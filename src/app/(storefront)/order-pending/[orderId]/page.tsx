@@ -1,10 +1,16 @@
 import { getOrderForPayment, getShopSettings } from "@/app/actions/settings-actions"
+import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { CheckCircle2, Clock, AlertCircle, CreditCard } from "lucide-react"
 import { CopyButton } from "./CopyButton"
 import { formatSelectedOptions } from "@/lib/variant-utils"
 
 export const dynamic = "force-dynamic"
+
+export const metadata: Metadata = {
+  title: "Төлбөр хүлээгдэж байна",
+  robots: { index: false, follow: false },
+}
 
 export default async function OrderPendingPage({ params }: { params: Promise<{ orderId: string }> }) {
   const { orderId } = await params
@@ -49,8 +55,8 @@ export default async function OrderPendingPage({ params }: { params: Promise<{ o
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4 py-12">
-      <div className="max-w-md w-full space-y-4">
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-3 py-6 sm:px-4 sm:py-12">
+      <div className="max-w-md w-full min-w-0 space-y-4">
 
         {/* Status header */}
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center gap-3">
@@ -101,22 +107,22 @@ export default async function OrderPendingPage({ params }: { params: Promise<{ o
           </div>
 
           {/* Bank details */}
-          <div className="space-y-3">
+          <div className="space-y-3 min-w-0">
             {/* Step 1: Transaction Note First */}
-            <div className="bg-red-50 border-2 border-red-200 rounded-xl p-3.5">
-              <div className="flex items-center justify-between mb-1">
+            <div className="bg-red-50 border-2 border-red-200 rounded-xl p-3 sm:p-3.5 min-w-0">
+              <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
                 <p className="text-xs text-red-700 font-bold uppercase tracking-wider">1. Гүйлгээний утга (Эхлээд хуулна уу)</p>
-                <span className="bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">Маш чухал</span>
+                <span className="bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0">Маш чухал</span>
               </div>
               <p className="text-[11px] text-red-600 mb-2">Банкны апп дээрээ гүйлгээний утга дээр ЗӨВХӨН энэ кодыг бичнэ:</p>
-              <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-lg px-3 py-2">
-                <span className="font-mono font-bold text-red-950 text-base tracking-wider select-all">{transactionRef}</span>
+              <div className="flex items-center justify-between gap-2 bg-white border border-red-200 rounded-lg px-3 py-2 min-w-0">
+                <span className="min-w-0 flex-1 font-mono font-bold text-red-950 text-sm sm:text-base tracking-normal sm:tracking-wider select-all break-all">{transactionRef}</span>
                 <CopyButton text={transactionRef} />
               </div>
             </div>
 
             {/* Step 2: Bank details */}
-            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-3.5 space-y-2 min-w-0">
               <p className="text-xs text-slate-700 font-bold uppercase tracking-wider">2. Дансны мэдээлэл (Шилжүүлэг хийх)</p>
               <PaymentRow label="Банк" value={settings.bank_name || "—"} />
               <PaymentRow label="Дансны дугаар" value={settings.bank_account || "—"} copyable />
@@ -141,19 +147,19 @@ export default async function OrderPendingPage({ params }: { params: Promise<{ o
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex justify-between">
-      <span className="text-slate-500">{label}</span>
-      <span className="font-medium text-slate-800">{value}</span>
+    <div className="flex justify-between gap-3 min-w-0">
+      <span className="text-slate-500 shrink-0">{label}</span>
+      <span className="font-medium text-slate-800 text-right min-w-0 break-words">{value}</span>
     </div>
   )
 }
 
 function PaymentRow({ label, value, copyable }: { label: string; value: string; copyable?: boolean }) {
   return (
-    <div className="flex justify-between items-center py-1.5 border-b last:border-0">
-      <span className="text-slate-400 text-xs">{label}</span>
-      <div className="flex items-center gap-1.5">
-        <span className="font-semibold text-slate-800 text-sm">{value}</span>
+    <div className="flex justify-between items-center gap-2 py-1.5 border-b last:border-0 min-w-0">
+      <span className="text-slate-400 text-xs shrink-0">{label}</span>
+      <div className="flex items-center gap-1.5 min-w-0 justify-end">
+        <span className="font-semibold text-slate-800 text-xs sm:text-sm break-all text-right">{value}</span>
         {copyable && <CopyButton text={value} />}
       </div>
     </div>

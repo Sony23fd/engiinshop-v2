@@ -1,7 +1,14 @@
 import { getShopSettings } from "@/app/actions/settings-actions"
+import type { Metadata } from "next"
 import { CartClient } from "./CartClient"
 
 export const dynamic = "force-dynamic"
+
+export const metadata: Metadata = {
+  title: "Таны сагс & Захиалга",
+  description: "Сонгосон бараагаа баталгаажуулж захиалгаа өгнө үү.",
+  robots: { index: false, follow: false },
+}
 
 export default async function CartPage() {
   const settings = await getShopSettings()

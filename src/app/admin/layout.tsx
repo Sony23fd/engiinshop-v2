@@ -1,7 +1,13 @@
 import { ReactNode } from "react"
+import type { Metadata } from "next"
 import { AdminSidebar } from "@/components/admin/AdminSidebar"
 import { TopHeader } from "@/components/admin/TopHeader"
 import { getCurrentAdmin } from "@/lib/auth"
+
+export const metadata: Metadata = {
+  title: "Удирдлагын хэсэг",
+  robots: { index: false, follow: false },
+}
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const admin = await getCurrentAdmin()
